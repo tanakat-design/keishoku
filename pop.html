@@ -87,29 +87,54 @@ body.b-spadie{background-color:#113465}
 .deco i b{display:block;width:100%;height:100%;background:var(--img) center/contain no-repeat;
   image-rendering:pixelated;opacity:.92;
   animation:var(--spin) var(--t2) linear infinite both;animation-delay:var(--d2);will-change:transform}
-/* 転がりながら横切る。端まで行ったら画面外で次の出番まで待つ */
-@keyframes rollR{
-  0%{transform:translate3d(calc(var(--w)*-16),0,0)}
-  13%{transform:translate3d(calc(var(--w)*10),calc(var(--u)*-4),0)}
-  26%{transform:translate3d(calc(var(--w)*40),0,0)}
-  39%{transform:translate3d(calc(var(--w)*70),calc(var(--u)*-4),0)}
-  52%{transform:translate3d(calc(var(--w)*118),0,0)}
-  52.01%,100%{transform:translate3d(calc(var(--w)*-16),0,0)}}
-@keyframes rollL{
-  0%{transform:translate3d(calc(var(--w)*116),0,0)}
-  13%{transform:translate3d(calc(var(--w)*88),calc(var(--u)*-4),0)}
-  26%{transform:translate3d(calc(var(--w)*58),0,0)}
-  39%{transform:translate3d(calc(var(--w)*28),calc(var(--u)*-4),0)}
-  52%{transform:translate3d(calc(var(--w)*-18),0,0)}
-  52.01%,100%{transform:translate3d(calc(var(--w)*116),0,0)}}
-/* 雪のようにゆれながら落ちる */
+/* 経路は全部、斜めか波打ちにしてある。水平・垂直にそろえるとマス目を描いているように見える。
+   移動と一緒に scale を動かして、近づいたり遠ざかったりするように見せる。
+   周期（--t）だけは全体でそろえること。ばらすと「常に2体以上」が崩れる ---- */
+/* ヘッダーの帯を、上下に跨ねながら横切る（密な画面でもここだけは必ず見える） */
+@keyframes hdrR{
+  0%{transform:translate3d(calc(var(--w)*-14),0,0) scale(.55)}
+  13%{transform:translate3d(calc(var(--w)*9),calc(var(--u)*4.5),0) scale(1.05)}
+  26%{transform:translate3d(calc(var(--w)*31),calc(var(--u)*-3),0) scale(.78)}
+  39%{transform:translate3d(calc(var(--w)*56),calc(var(--u)*5.5),0) scale(1.3)}
+  52%{transform:translate3d(calc(var(--w)*118),calc(var(--u)*-2),0) scale(.7)}
+  52.01%,100%{transform:translate3d(calc(var(--w)*-14),0,0) scale(.55)}}
+@keyframes hdrL{
+  0%{transform:translate3d(calc(var(--w)*114),calc(var(--u)*-2),0) scale(.7)}
+  13%{transform:translate3d(calc(var(--w)*88),calc(var(--u)*5),0) scale(1.25)}
+  26%{transform:translate3d(calc(var(--w)*62),calc(var(--u)*-3.5),0) scale(.6)}
+  39%{transform:translate3d(calc(var(--w)*33),calc(var(--u)*4),0) scale(1.1)}
+  52%{transform:translate3d(calc(var(--w)*-16),calc(var(--u)*1),0) scale(.8)}
+  52.01%,100%{transform:translate3d(calc(var(--w)*114),calc(var(--u)*-2),0) scale(.7)}}
+/* 左下から右上へ、弧を描いて抜ける */
+@keyframes diagA{
+  0%{transform:translate3d(calc(var(--w)*-14),calc(var(--u)*34),0) scale(.5)}
+  19%{transform:translate3d(calc(var(--w)*16),calc(var(--u)*6),0) scale(1.15)}
+  38%{transform:translate3d(calc(var(--w)*44),calc(var(--u)*-16),0) scale(.72)}
+  57%{transform:translate3d(calc(var(--w)*118),calc(var(--u)*-52),0) scale(1.4)}
+  57.01%,100%{transform:translate3d(calc(var(--w)*-14),calc(var(--u)*34),0) scale(.5)}}
+/* 右上から左下へ、落ちながら横に流れる */
+@keyframes diagB{
+  0%{transform:translate3d(calc(var(--w)*112),calc(var(--u)*-26),0) scale(1.25)}
+  20%{transform:translate3d(calc(var(--w)*78),calc(var(--u)*8),0) scale(.62)}
+  40%{transform:translate3d(calc(var(--w)*44),calc(var(--u)*42),0) scale(1.2)}
+  58%{transform:translate3d(calc(var(--w)*-16),calc(var(--u)*96),0) scale(.8)}
+  58.01%,100%{transform:translate3d(calc(var(--w)*112),calc(var(--u)*-26),0) scale(1.25)}}
+/* 雪のように大きくゆれながら落ちる。落ちるにつれて大きくなる */
 @keyframes snowf{
-  0%{transform:translate3d(0,calc(var(--u)*-18),0)}
-  16%{transform:translate3d(calc(var(--w)*3.5),calc(var(--u)*16),0)}
-  33%{transform:translate3d(calc(var(--w)*-2.5),calc(var(--u)*48),0)}
-  48%{transform:translate3d(calc(var(--w)*4),calc(var(--u)*80),0)}
-  62%{transform:translate3d(0,calc(var(--u)*118),0)}
-  62.01%,100%{transform:translate3d(0,calc(var(--u)*-18),0)}}
+  0%{transform:translate3d(0,calc(var(--u)*-20),0) scale(.45)}
+  17%{transform:translate3d(calc(var(--w)*8),calc(var(--u)*14),0) scale(.95)}
+  34%{transform:translate3d(calc(var(--w)*-7),calc(var(--u)*44),0) scale(1.35)}
+  49%{transform:translate3d(calc(var(--w)*10),calc(var(--u)*76),0) scale(.8)}
+  63%{transform:translate3d(calc(var(--w)*-4),calc(var(--u)*120),0) scale(1.2)}
+  63.01%,100%{transform:translate3d(0,calc(var(--u)*-20),0) scale(.45)}}
+/* 同じ雪でも逆向きにゆれるもの。落ちるにつれて小さくなる */
+@keyframes snowg{
+  0%{transform:translate3d(0,calc(var(--u)*-20),0) scale(1.3)}
+  18%{transform:translate3d(calc(var(--w)*-9),calc(var(--u)*18),0) scale(.7)}
+  36%{transform:translate3d(calc(var(--w)*6),calc(var(--u)*50),0) scale(1.15)}
+  52%{transform:translate3d(calc(var(--w)*-11),calc(var(--u)*84),0) scale(.5)}
+  66%{transform:translate3d(calc(var(--w)*3),calc(var(--u)*120),0) scale(.9)}
+  66.01%,100%{transform:translate3d(0,calc(var(--u)*-20),0) scale(1.3)}}
 @keyframes spinR{to{transform:rotate(360deg)}}
 @keyframes spinL{to{transform:rotate(-360deg)}}
 body.hid .deco i,body.hid .deco i b{animation-play-state:paused}
@@ -360,16 +385,18 @@ const DECO_T = 20;
  * どんな画面でも常に2体以上が覆き見える。残りは彩り。
  */
 const DECO = [
-  { c: 0, path: 'rollR', x: '0%', y: '5%', s: 10, spin: 'spinR', t2: 2.6, ph: 0 },
-  { c: 2, path: 'rollL', x: '0%', y: '3%', s: 9, spin: 'spinL', t2: 2.9, ph: .25 },
-  { c: 1, path: 'rollR', x: '0%', y: '9%', s: 8, spin: 'spinR', t2: 2.3, ph: .5 },
-  { c: 3, path: 'rollL', x: '0%', y: '7%', s: 9, spin: 'spinL', t2: 3.3, ph: .75 },
-  { c: 1, path: 'snowf', x: '8%', y: '0%', s: 9, spin: 'spinL', t2: 7, ph: .1 },
-  { c: 2, path: 'snowf', x: '71%', y: '0%', s: 8, spin: 'spinR', t2: 8.5, ph: .35 },
-  { c: 0, path: 'snowf', x: '33%', y: '0%', s: 10, spin: 'spinL', t2: 6, ph: .6 },
-  { c: 3, path: 'snowf', x: '90%', y: '0%', s: 9, spin: 'spinR', t2: 7.5, ph: .85 },
-  { c: 3, path: 'rollL', x: '0%', y: '88%', s: 11, spin: 'spinL', t2: 3.1, ph: .15 },
-  { c: 0, path: 'rollR', x: '0%', y: '91%', s: 9, spin: 'spinR', t2: 2.2, ph: .65 },
+  { c: 0, path: 'hdrR', x: '0%', y: '4%', s: 12, spin: 'spinR', t2: 2.4, ph: 0 },
+  { c: 2, path: 'hdrL', x: '0%', y: '2%', s: 8, spin: 'spinL', t2: 1.7, ph: .25 },
+  { c: 1, path: 'hdrR', x: '0%', y: '7%', s: 7, spin: 'spinR', t2: 3.6, ph: .5 },
+  { c: 3, path: 'hdrL', x: '0%', y: '5%', s: 11, spin: 'spinL', t2: 2.1, ph: .75 },
+  { c: 1, path: 'diagA', x: '0%', y: '46%', s: 18, spin: 'spinR', t2: 5.2, ph: .08 },
+  { c: 3, path: 'diagB', x: '0%', y: '22%', s: 9, spin: 'spinL', t2: 1.9, ph: .33 },
+  { c: 0, path: 'snowf', x: '22%', y: '0%', s: 14, spin: 'spinL', t2: 6.8, ph: .58 },
+  { c: 2, path: 'snowg', x: '63%', y: '0%', s: 6, spin: 'spinR', t2: 1.5, ph: .82 },
+  { c: 2, path: 'diagA', x: '0%', y: '70%', s: 8, spin: 'spinL', t2: 2.8, ph: .45 },
+  { c: 0, path: 'snowg', x: '87%', y: '0%', s: 15, spin: 'spinR', t2: 8.4, ph: .18 },
+  { c: 1, path: 'diagB', x: '0%', y: '58%', s: 13, spin: 'spinR', t2: 4.3, ph: .67 },
+  { c: 3, path: 'snowf', x: '44%', y: '0%', s: 7, spin: 'spinL', t2: 2.2, ph: .93 },
 ];
 // 遅れ（--d）をここでは入れない。入れると毎回 HTML が変わり、作り直さないためのキーが毎回外れる
 function decoHtml(B) {
