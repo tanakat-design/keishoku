@@ -83,24 +83,35 @@ body.b-spadie{background-color:#113465}
 .b-spadie header,.b-spadie main{position:relative;z-index:1}
 .deco{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden}
 .deco i{position:absolute;left:var(--x);top:var(--y);width:var(--s);height:var(--s);
-  animation:dfloat var(--t) ease-in-out infinite both;animation-delay:var(--d);will-change:transform}
+  animation:var(--path) var(--t) linear infinite both;animation-delay:var(--d);will-change:transform}
 .deco i b{display:block;width:100%;height:100%;background:var(--img) center/contain no-repeat;
   image-rendering:pixelated;opacity:.92;
-  animation:dspin var(--t2) ease-in-out infinite both;animation-delay:var(--d2);will-change:transform}
-@keyframes dfloat{
-  0%{transform:translate3d(0,0,0)}
-  25%{transform:translate3d(calc(var(--w)*2.6),calc(var(--u)*-4.5),0)}
-  50%{transform:translate3d(calc(var(--w)*4.2),calc(var(--u)*3.2),0)}
-  75%{transform:translate3d(calc(var(--w)*1.4),calc(var(--u)*5.6),0)}
-  100%{transform:translate3d(0,0,0)}}
-@keyframes dspin{
-  0%{transform:rotate(-14deg) scale(1)}
-  18%{transform:rotate(12deg) scale(1.12)}
-  40%{transform:rotate(-8deg) scale(.94)}
-  62%{transform:rotate(16deg) scale(1.08)}
-  82%{transform:rotate(-4deg) scale(.98)}
-  100%{transform:rotate(-14deg) scale(1)}}
-/* 画面を見ていない間は止める（取得と再描画を止めているのと同じ理由） */
+  animation:var(--spin) var(--t2) linear infinite both;animation-delay:var(--d2);will-change:transform}
+/* 転がりながら横切る。端まで行ったら画面外で次の出番まで待つ */
+@keyframes rollR{
+  0%{transform:translate3d(calc(var(--w)*-16),0,0)}
+  13%{transform:translate3d(calc(var(--w)*10),calc(var(--u)*-4),0)}
+  26%{transform:translate3d(calc(var(--w)*40),0,0)}
+  39%{transform:translate3d(calc(var(--w)*70),calc(var(--u)*-4),0)}
+  52%{transform:translate3d(calc(var(--w)*118),0,0)}
+  52.01%,100%{transform:translate3d(calc(var(--w)*-16),0,0)}}
+@keyframes rollL{
+  0%{transform:translate3d(calc(var(--w)*116),0,0)}
+  13%{transform:translate3d(calc(var(--w)*88),calc(var(--u)*-4),0)}
+  26%{transform:translate3d(calc(var(--w)*58),0,0)}
+  39%{transform:translate3d(calc(var(--w)*28),calc(var(--u)*-4),0)}
+  52%{transform:translate3d(calc(var(--w)*-18),0,0)}
+  52.01%,100%{transform:translate3d(calc(var(--w)*116),0,0)}}
+/* 雪のようにゆれながら落ちる */
+@keyframes snowf{
+  0%{transform:translate3d(0,calc(var(--u)*-18),0)}
+  16%{transform:translate3d(calc(var(--w)*3.5),calc(var(--u)*16),0)}
+  33%{transform:translate3d(calc(var(--w)*-2.5),calc(var(--u)*48),0)}
+  48%{transform:translate3d(calc(var(--w)*4),calc(var(--u)*80),0)}
+  62%{transform:translate3d(0,calc(var(--u)*118),0)}
+  62.01%,100%{transform:translate3d(0,calc(var(--u)*-18),0)}}
+@keyframes spinR{to{transform:rotate(360deg)}}
+@keyframes spinL{to{transform:rotate(-360deg)}}
 body.hid .deco i,body.hid .deco i b{animation-play-state:paused}
 @media (prefers-reduced-motion:reduce){.deco i,.deco i b{animation:none}}
 /* ---- JOPT（白 / #c86b30）。ロゴは支給画像の切り出しのみ。フォントはすべて こぶりなゴシック Std（表示する端末にインストールされたものを使う。無い端末は Noto Sans JP） ---- */
@@ -333,38 +344,50 @@ function orient() {
   document.body.classList.toggle('o-v', P.orient !== 'h');
 }
 /**
- * スートキャラの置き場所。main の中の割合で指定する。
- * 左右の余白と、ヘッダーの空いているところに置く。品目が多くてグリッドが画面を埋めても、ヘッダー側は必ず見える。
- * y が小さい（＝ヘッダーの帯に入る）ものは、ロゴとイベント名を避けて x を右半分に寄せてある。
- * c=キャラ番号（0スペード 1ハート 2ダイヤ 3クラブ）, s=大きさ(--u), t=浮遊の周期, t2=回転の周期。
- * 周期をでこぼこにずらしてあるので、全体がそろって動いて周期が見えることがない。
+ * スートキャラの出し方。端から転がって来て反対側に抜けるものと、雪のように落ちてくるもの。
+ * 抜けたあとは画面外で待機するので、「出てきて消える」が繰り返される。
+ *
+ * **周期（DECO_T）は全部そろえてある。**そろえた上で出番を等間隔にずらすと、
+ * 画面にいる数が常に「平均の前後1体」に収まる。周期をばらすと重なりがずれて
+ * 、0体になる瞬間ができる。見た目のばらつきは、経路・向き・大きさと、
+ * 回転の速さ（t2。表示の有無に関係ないので自由にばらせる）で出している。
+ */
+const DECO_T = 20;
+/**
+ * ph は出番（1周のどこで始めるか。0〜1）。**番号から自動で配らず、体ごとに書いてある。**
+ * 品目が多くてグリッドが main を埋めると、見えるのはヘッダーの帯だけになる。
+ * そこを通る4体（y が一桁）の ph を 0 / .25 / .5 / .75 と四等分にしてあるので、
+ * どんな画面でも常に2体以上が覆き見える。残りは彩り。
  */
 const DECO = [
-  { c: 0, x: '46%', y: '2%', s: 10, t: 23, t2: 7.5 },
-  { c: 1, x: '63%', y: '7%', s: 8, t: 29, t2: 9 },
-  { c: 2, x: '78%', y: '1%', s: 9, t: 35, t2: 10 },
-  { c: 3, x: '2%', y: '33%', s: 12, t: 26, t2: 6.5 },
-  { c: 0, x: '88%', y: '39%', s: 11, t: 32, t2: 8 },
-  { c: 1, x: '1%', y: '70%', s: 9, t: 27, t2: 7 },
-  { c: 2, x: '89%', y: '71%', s: 10, t: 31, t2: 8.5 },
-  { c: 3, x: '29%', y: '90%', s: 9, t: 24, t2: 9.5 },
+  { c: 0, path: 'rollR', x: '0%', y: '5%', s: 10, spin: 'spinR', t2: 2.6, ph: 0 },
+  { c: 2, path: 'rollL', x: '0%', y: '3%', s: 9, spin: 'spinL', t2: 2.9, ph: .25 },
+  { c: 1, path: 'rollR', x: '0%', y: '9%', s: 8, spin: 'spinR', t2: 2.3, ph: .5 },
+  { c: 3, path: 'rollL', x: '0%', y: '7%', s: 9, spin: 'spinL', t2: 3.3, ph: .75 },
+  { c: 1, path: 'snowf', x: '8%', y: '0%', s: 9, spin: 'spinL', t2: 7, ph: .1 },
+  { c: 2, path: 'snowf', x: '71%', y: '0%', s: 8, spin: 'spinR', t2: 8.5, ph: .35 },
+  { c: 0, path: 'snowf', x: '33%', y: '0%', s: 10, spin: 'spinL', t2: 6, ph: .6 },
+  { c: 3, path: 'snowf', x: '90%', y: '0%', s: 9, spin: 'spinR', t2: 7.5, ph: .85 },
+  { c: 3, path: 'rollL', x: '0%', y: '88%', s: 11, spin: 'spinL', t2: 3.1, ph: .15 },
+  { c: 0, path: 'rollR', x: '0%', y: '91%', s: 9, spin: 'spinR', t2: 2.2, ph: .65 },
 ];
-// 遅れ（--d）はここでは入れない。入れると毎回 HTML が変わって、作り直さないためのキーが毎回外れる
+// 遅れ（--d）をここでは入れない。入れると毎回 HTML が変わり、作り直さないためのキーが毎回外れる
 function decoHtml(B) {
   if (!B.chr || !B.chr.length) return '';
   return '<div class="deco" aria-hidden="true">' + DECO.map(d =>
-    `<i style="--img:url(${B.chr[d.c % B.chr.length]});--x:${d.x};--y:${d.y};--s:calc(var(--u)*${d.s});--t:${d.t}s;--t2:${d.t2}s"><b></b></i>`
+    `<i style="--img:url(${B.chr[d.c % B.chr.length]});--x:${d.x};--y:${d.y};--s:calc(var(--u)*${d.s});--path:${d.path};--t:${DECO_T}s;--spin:${d.spin};--t2:${d.t2}s"><b></b></i>`
   ).join('') + '</div>';
 }
-// 作り直しても動きが頭に戻らないよう、経過したぶんだけ進めて始める（無限スクロールと同じ考え方）
+// 作り直しても出番が頭に戻らないよう、経過したぶんだけ進めて始める
 function decoPhase() {
   const ns = app.querySelectorAll('.deco i');
   if (!ns.length) return;
   if (!S.deco0) S.deco0 = Date.now();
   const el = (Date.now() - S.deco0) / 1000;
   ns.forEach((e, i) => {
-    e.style.setProperty('--d', -(el + i * 2.3).toFixed(2) + 's');
-    e.style.setProperty('--d2', -(el + i * 1.7).toFixed(2) + 's');
+    const d = DECO[i] || {};
+    e.style.setProperty('--d', -((el + (d.ph || 0) * DECO_T) % DECO_T).toFixed(2) + 's');
+    e.style.setProperty('--d2', -(el % 10).toFixed(2) + 's');
   });
 }
 function render() {
