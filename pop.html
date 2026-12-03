@@ -385,18 +385,24 @@ const DECO_T = 20;
  * どんな画面でも常に2体以上が覆き見える。残りは彩り。
  */
 const DECO = [
-  { c: 0, path: 'hdrR', x: '0%', y: '4%', s: 12, spin: 'spinR', t2: 2.4, ph: 0 },
-  { c: 2, path: 'hdrL', x: '0%', y: '2%', s: 8, spin: 'spinL', t2: 1.7, ph: .25 },
-  { c: 1, path: 'hdrR', x: '0%', y: '7%', s: 7, spin: 'spinR', t2: 3.6, ph: .5 },
+  // ヘッダーの帯を通る4体。ph は四等分のままにする（密な画面での数をこれで保っている）。帯が狭いので大きすぎないものを充てる
+  { c: 0, path: 'hdrR', x: '0%', y: '4%', s: 13, spin: 'spinR', t2: 2.4, ph: 0 },
+  { c: 2, path: 'hdrL', x: '0%', y: '2%', s: 7, spin: 'spinL', t2: 1.6, ph: .25 },
+  { c: 1, path: 'hdrR', x: '0%', y: '8%', s: 9, spin: 'spinR', t2: 3.6, ph: .5 },
   { c: 3, path: 'hdrL', x: '0%', y: '5%', s: 11, spin: 'spinL', t2: 2.1, ph: .75 },
-  { c: 1, path: 'diagA', x: '0%', y: '46%', s: 18, spin: 'spinR', t2: 5.2, ph: .08 },
-  { c: 3, path: 'diagB', x: '0%', y: '22%', s: 9, spin: 'spinL', t2: 1.9, ph: .33 },
-  { c: 0, path: 'snowf', x: '22%', y: '0%', s: 14, spin: 'spinL', t2: 6.8, ph: .58 },
-  { c: 2, path: 'snowg', x: '63%', y: '0%', s: 6, spin: 'spinR', t2: 1.5, ph: .82 },
-  { c: 2, path: 'diagA', x: '0%', y: '70%', s: 8, spin: 'spinL', t2: 2.8, ph: .45 },
-  { c: 0, path: 'snowg', x: '87%', y: '0%', s: 15, spin: 'spinR', t2: 8.4, ph: .18 },
-  { c: 1, path: 'diagB', x: '0%', y: '58%', s: 13, spin: 'spinR', t2: 4.3, ph: .67 },
-  { c: 3, path: 'snowf', x: '44%', y: '0%', s: 7, spin: 'spinL', t2: 2.2, ph: .93 },
+  // 残りは彩り。**大きさを段々にしてある**（4〜20）。揃えると遊びがなくなる
+  { c: 1, path: 'diagA', x: '0%', y: '46%', s: 20, spin: 'spinR', t2: 5.2, ph: .05 },
+  { c: 0, path: 'snowg', x: '87%', y: '0%', s: 4, spin: 'spinR', t2: 1.3, ph: .12 },
+  { c: 3, path: 'diagB', x: '0%', y: '20%', s: 8, spin: 'spinL', t2: 1.9, ph: .2 },
+  { c: 2, path: 'snowf', x: '12%', y: '0%', s: 16, spin: 'spinL', t2: 7.4, ph: .29 },
+  { c: 0, path: 'diagA', x: '0%', y: '72%', s: 6, spin: 'spinL', t2: 2.8, ph: .37 },
+  { c: 1, path: 'snowg', x: '55%', y: '0%', s: 18, spin: 'spinR', t2: 8.4, ph: .45 },
+  { c: 3, path: 'diagB', x: '0%', y: '56%', s: 11, spin: 'spinR', t2: 4.3, ph: .54 },
+  { c: 2, path: 'snowf', x: '33%', y: '0%', s: 5, spin: 'spinL', t2: 1.5, ph: .62 },
+  { c: 0, path: 'diagB', x: '0%', y: '34%', s: 15, spin: 'spinL', t2: 6.1, ph: .7 },
+  { c: 1, path: 'snowf', x: '72%', y: '0%', s: 9, spin: 'spinR', t2: 2.6, ph: .79 },
+  { c: 3, path: 'diagA', x: '0%', y: '60%', s: 13, spin: 'spinR', t2: 3.2, ph: .87 },
+  { c: 2, path: 'snowg', x: '26%', y: '0%', s: 7, spin: 'spinL', t2: 4.8, ph: .95 },
 ];
 // 遅れ（--d）をここでは入れない。入れると毎回 HTML が変わり、作り直さないためのキーが毎回外れる
 function decoHtml(B) {
