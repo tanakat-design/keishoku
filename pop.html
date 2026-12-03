@@ -75,6 +75,34 @@ body.b-spadie{background-color:#113465}
 .b-spadie .tile.sold .ph{background:#1b2c45}
 .b-spadie .ctl button{color:#113465;border-color:#fff}
 .b-spadie .empty{font-family:"DotGothic16",sans-serif;color:#fff}
+
+/* ---- スートキャラの演出（SPADIEのみ） ----
+   タイルは不透明なので、タイルの**うしろ**に置けば品目名も写真も絶対に隠れない。
+   キャラはタイルの隙間と余白から覆き見える。header には入れない（ロゴとイベント名にかぶらないよう）。
+   動かすのは transform と opacity だけ。長時間映しっ持なしにするため、再描画を起こさない ---- */
+.b-spadie header,.b-spadie main{position:relative;z-index:1}
+.deco{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+.deco i{position:absolute;left:var(--x);top:var(--y);width:var(--s);height:var(--s);
+  animation:dfloat var(--t) ease-in-out infinite both;animation-delay:var(--d);will-change:transform}
+.deco i b{display:block;width:100%;height:100%;background:var(--img) center/contain no-repeat;
+  image-rendering:pixelated;opacity:.92;
+  animation:dspin var(--t2) ease-in-out infinite both;animation-delay:var(--d2);will-change:transform}
+@keyframes dfloat{
+  0%{transform:translate3d(0,0,0)}
+  25%{transform:translate3d(calc(var(--w)*2.6),calc(var(--u)*-4.5),0)}
+  50%{transform:translate3d(calc(var(--w)*4.2),calc(var(--u)*3.2),0)}
+  75%{transform:translate3d(calc(var(--w)*1.4),calc(var(--u)*5.6),0)}
+  100%{transform:translate3d(0,0,0)}}
+@keyframes dspin{
+  0%{transform:rotate(-14deg) scale(1)}
+  18%{transform:rotate(12deg) scale(1.12)}
+  40%{transform:rotate(-8deg) scale(.94)}
+  62%{transform:rotate(16deg) scale(1.08)}
+  82%{transform:rotate(-4deg) scale(.98)}
+  100%{transform:rotate(-14deg) scale(1)}}
+/* 画面を見ていない間は止める（取得と再描画を止めているのと同じ理由） */
+body.hid .deco i,body.hid .deco i b{animation-play-state:paused}
+@media (prefers-reduced-motion:reduce){.deco i,.deco i b{animation:none}}
 /* ---- JOPT（白 / #c86b30）。ロゴは支給画像の切り出しのみ。フォントはすべて こぶりなゴシック Std（表示する端末にインストールされたものを使う。無い端末は Noto Sans JP） ---- */
 @font-face{font-family:"JOPT Koburina";font-weight:300;src:local("KoburinaGoStd-W1"),local("Koburina Gothic Std W1"),local("こぶりなゴシック Std W1"),local("KoburinaGoStdN-W1"),local("Koburina Gothic StdN W1"),local("こぶりなゴシック StdN W1")}
 @font-face{font-family:"JOPT Koburina";font-weight:400;src:local("KoburinaGoStd-W3"),local("Koburina Gothic Std W3"),local("こぶりなゴシック Std W3"),local("KoburinaGoStdN-W3"),local("Koburina Gothic StdN W3"),local("こぶりなゴシック StdN W3")}
@@ -137,7 +165,9 @@ P.demo = q.has('demo') ? Math.min(40, Math.max(1, parseInt(q.get('demo'), 10) ||
 // SPADIE：assets/LINE_ALBUM_SPADIE ロゴ_260908_2.png（支給されたロゴ画像そのもの）から、表示時にロゴ部分と背景柄の1区画を切り出して使う。画像は加工しない
 const JOPT_LOGO = { src: 'assets/' + encodeURIComponent('JOPTロゴ-02.png'), crop: { x: 187, y: 187, w: 687, h: 893 } }; // JOPTロゴ（支給画像）。加工せず切り出すだけ
 const BRAND = {
-  spadie: { src: 'assets/' + encodeURIComponent('LINE_ALBUM_SPADIE ロゴ_260908_2.png'), crop: { x: 40, y: 285, w: 1120, h: 620 }, tile: { x: 0, y: 0, w: 546, h: 274 } },
+  // chars：ロゴの下に並んでいる4体のスートキャラ（スペード赤・ハート橙・ダイヤ黄・クラブ緑）。形も色も元画のまま
+  spadie: { src: 'assets/' + encodeURIComponent('LINE_ALBUM_SPADIE ロゴ_260908_2.png'), crop: { x: 40, y: 285, w: 1120, h: 620 }, tile: { x: 0, y: 0, w: 546, h: 274 },
+    chars: [{ x: 441, y: 806, w: 69, h: 82 }, { x: 523, y: 806, w: 81, h: 82 }, { x: 617, y: 806, w: 66, h: 82 }, { x: 695, y: 806, w: 70, h: 82 }] },
   'jopt-w': Object.assign({ cls: 'b-jopt' }, JOPT_LOGO), // JOPT：白背景
   'jopt-o': Object.assign({ cls: 'b-jopt' }, JOPT_LOGO), // JOPT：#c86b30 背景
 };
@@ -163,12 +193,39 @@ function addFont(fam) {
   document.head.appendChild(l);
 }
 function hasFont(n) { try { return document.fonts.check('16px "' + n + '"'); } catch (e) { return false; } }
+/**
+ * スートキャラを切り出して、紺の地だけ透かす。
+ * 外側から地の色をたどって消すので、中にある青い瞳は残る（色で一括指定すると瞳まで消える）。
+ * キャラの形も色も変えていない。周りの地を抜くだけ。
+ */
+function cutChar(img, r) {
+  const c = document.createElement('canvas'); c.width = r.w; c.height = r.h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+  const d = g.getImageData(0, 0, r.w, r.h), p = d.data;
+  const isBg = i => p[i + 2] >= p[i] && p[i + 2] >= p[i + 1] && Math.max(p[i], p[i + 1], p[i + 2]) < 150;
+  const st = [];
+  for (let x = 0; x < r.w; x++) { st.push(x, x + (r.h - 1) * r.w); }
+  for (let y = 0; y < r.h; y++) { st.push(y * r.w, r.w - 1 + y * r.w); }
+  while (st.length) {
+    const k = st.pop(), i = k * 4;
+    if (p[i + 3] === 0 || !isBg(i)) continue;   // 透かし済みか、キャラ本体
+    p[i + 3] = 0;
+    const x = k % r.w, y = (k / r.w) | 0;
+    if (x > 0) st.push(k - 1);
+    if (x < r.w - 1) st.push(k + 1);
+    if (y > 0) st.push(k - r.w);
+    if (y < r.h - 1) st.push(k + r.w);
+  }
+  g.putImageData(d, 0, 0);
+  return toBlobUrl(c.toDataURL('image/png'));
+}
 function cut(img, r) { const c = document.createElement('canvas'); c.width = r.w; c.height = r.h; c.getContext('2d').drawImage(img, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h); return toBlobUrl(c.toDataURL('image/png')); }
 function prepBrand(B) {
   if (!B.src || B.ready || B.loading) return;
   B.loading = true;
   const img = new Image();
-  img.onload = () => { B.logo = cut(img, B.crop); if (B.tile) B.bg = cut(img, B.tile); B.ready = true; if (S.data) render(); };
+  img.onload = () => { B.logo = cut(img, B.crop); if (B.tile) B.bg = cut(img, B.tile); if (B.chars) B.chr = B.chars.map(r => cutChar(img, r)); B.ready = true; if (S.data) render(); };
   img.onerror = () => { B.loading = false; };
   img.src = B.src;
 }
@@ -275,6 +332,41 @@ function orient() {
   a.transform = !rot && P.orient === 'v2' ? 'rotate(180deg)' : ''; a.transformOrigin = !rot && P.orient === 'v2' ? '50% 50%' : '';
   document.body.classList.toggle('o-v', P.orient !== 'h');
 }
+/**
+ * スートキャラの置き場所。main の中の割合で指定する。
+ * 左右の余白と、ヘッダーの空いているところに置く。品目が多くてグリッドが画面を埋めても、ヘッダー側は必ず見える。
+ * y が小さい（＝ヘッダーの帯に入る）ものは、ロゴとイベント名を避けて x を右半分に寄せてある。
+ * c=キャラ番号（0スペード 1ハート 2ダイヤ 3クラブ）, s=大きさ(--u), t=浮遊の周期, t2=回転の周期。
+ * 周期をでこぼこにずらしてあるので、全体がそろって動いて周期が見えることがない。
+ */
+const DECO = [
+  { c: 0, x: '46%', y: '2%', s: 10, t: 23, t2: 7.5 },
+  { c: 1, x: '63%', y: '7%', s: 8, t: 29, t2: 9 },
+  { c: 2, x: '78%', y: '1%', s: 9, t: 35, t2: 10 },
+  { c: 3, x: '2%', y: '33%', s: 12, t: 26, t2: 6.5 },
+  { c: 0, x: '88%', y: '39%', s: 11, t: 32, t2: 8 },
+  { c: 1, x: '1%', y: '70%', s: 9, t: 27, t2: 7 },
+  { c: 2, x: '89%', y: '71%', s: 10, t: 31, t2: 8.5 },
+  { c: 3, x: '29%', y: '90%', s: 9, t: 24, t2: 9.5 },
+];
+// 遅れ（--d）はここでは入れない。入れると毎回 HTML が変わって、作り直さないためのキーが毎回外れる
+function decoHtml(B) {
+  if (!B.chr || !B.chr.length) return '';
+  return '<div class="deco" aria-hidden="true">' + DECO.map(d =>
+    `<i style="--img:url(${B.chr[d.c % B.chr.length]});--x:${d.x};--y:${d.y};--s:calc(var(--u)*${d.s});--t:${d.t}s;--t2:${d.t2}s"><b></b></i>`
+  ).join('') + '</div>';
+}
+// 作り直しても動きが頭に戻らないよう、経過したぶんだけ進めて始める（無限スクロールと同じ考え方）
+function decoPhase() {
+  const ns = app.querySelectorAll('.deco i');
+  if (!ns.length) return;
+  if (!S.deco0) S.deco0 = Date.now();
+  const el = (Date.now() - S.deco0) / 1000;
+  ns.forEach((e, i) => {
+    e.style.setProperty('--d', -(el + i * 2.3).toFixed(2) + 's');
+    e.style.setProperty('--d2', -(el + i * 1.7).toFixed(2) + 's');
+  });
+}
 function render() {
   const d = S.data;
   const list = tiles();
@@ -285,7 +377,7 @@ function render() {
   orient();
   prepBrand(B);
   const bgi = B.bg ? `url(${B.bg})` : ''; if (S.bgi !== bgi) { app.style.backgroundImage = bgi; S.bgi = bgi; }
-  const html = `<header><h1>${B.logo ? `<img class="logo" src="${B.logo}" alt="">` : ''}<span class="ttl"><span class="t">軽食メニュー</span><small>${esc(d.name)}</small></span></h1><div class="clock">${hm}</div></header>
+  const html = `${decoHtml(B)}<header><h1>${B.logo ? `<img class="logo" src="${B.logo}" alt="">` : ''}<span class="ttl"><span class="t">軽食メニュー</span><small>${esc(d.name)}</small></span></h1><div class="clock">${hm}</div></header>
     <main>${list.length ? `<div class="grid">${list.map(t => {
       const img = S.imgs[t.base];
       // 値段はドリンクチケットの枚数で示す（現金販売ではないため）。保存している数値はそのまま、見せ方だけを変えている
@@ -301,6 +393,7 @@ function render() {
   if (key === S.lastKey && app.querySelector('main')) { const c = app.querySelector('.clock'); if (c && c.textContent !== hm) c.textContent = hm; return; }
   S.lastKey = key;
   app.innerHTML = html;
+  decoPhase();
   layout(list.length);
   alignBg(B);
 }
@@ -455,7 +548,10 @@ function start() {
 function backToPick() { reset(); P.tid = ''; pick(); }
 setInterval(() => { if (S.data && !document.hidden) render(); }, 20000); // 時計と、受取時刻・賞味期限の到来を反映（内容が変わったときだけ作り直す）
 let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (S.data) render(); }, 250); });
-document.addEventListener('visibilitychange', () => { if (!P.demo && !document.hidden && S.data) load(); });
+document.addEventListener('visibilitychange', () => {
+  document.body.classList.toggle('hid', document.hidden);   // 見ていない間はキャラの動きも止める
+  if (!P.demo && !document.hidden && S.data) load();
+});
 /* --- テスト用（?demo=）：GASにも保存庫にも触らず、内蔵の見本データで表示する。本番と同じ描画コードを通すのでデザイン確認に使える --- */
 const DEMO_NAMES = ['からあげ弁当', 'おにぎり（鮭）', 'ミックスサンド', '焼きそばパン', 'メロンパン', '豚汁', 'クロワッサン', 'プリン', 'たこ焼き', 'お好み焼き', 'カレーパン', 'ツナマヨおにぎり', 'チョコデニッシュ', 'フルーツサンド', '肉まん', 'コーヒーゼリー', 'ハムサンド', 'あんぱん', 'みたらし団子', 'ポテトサラダ'];
 const DEMO_TITLE = { spadie: 'SPADIE Osaka 1st（表示テスト）', 'jopt-w': 'JOPT Osaka #01（表示テスト）', 'jopt-o': 'JOPT Osaka #01（表示テスト）' };
