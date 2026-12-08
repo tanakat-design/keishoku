@@ -28,6 +28,7 @@ button{font-size:16px;border:none;border-radius:10px;padding:12px 16px;cursor:po
 .chips{display:flex;gap:8px;overflow-x:auto;padding:12px 0 4px}
 .chip{flex:0 0 auto;background:#fff;border:1px solid var(--line);color:var(--text);padding:8px 14px;border-radius:20px;font-weight:500}
 .chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn-sub.del{color:var(--danger);border-color:#f3c3bf;background:#fdecea}
 .chip.out{background:#fdecea;border-color:var(--danger);color:var(--danger);font-weight:700}
 .chips.wrap{flex-wrap:wrap;overflow:visible}
 .tabs{display:flex;background:var(--muted);border-radius:10px;padding:4px;margin:12px 0}
@@ -77,6 +78,8 @@ body.has-al .wrap{padding-top:var(--altop,64px)}
 .irow .istock{width:84px}
 .irow button{padding:8px 12px;flex:0 0 auto}
 .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+/* ボタンは縮めずに折り返す。縮むと「複製して新規作成」が縦書きになる */
+.btns .btn-sub{flex:0 0 auto;white-space:nowrap}
 .btns button{flex:1}
 .popurl{display:flex;gap:6px;margin-top:4px}
 .popurl input{flex:1;min-width:0;font-size:13px;padding:8px}
@@ -950,7 +953,7 @@ function renderAdminList() {
       <label class="sw"><input type="checkbox" ${t.active ? 'checked' : ''} onchange="setActive(${i}, this.checked)"><span>${t.active ? '表示' : '非表示'}</span></label></div>
       <div class="small">スタッフPIN ${esc(t.staffPin)}</div>
       <div class="small" style="margin-top:6px">${t.days.map(d => md(d.date) + ' ' + d.items.length + '品目').join('　') || '開催日なし'}</div>
-      <div class="btns"><button class="btn-sub" onclick="editT(${i})">編集</button><button class="btn-sub" onclick="copyT(${i})">複製して新規作成</button><button class="btn-sub" onclick="popT(${i})">POP設定</button><button class="btn-sub" onclick="ordT(${i})">注文設定</button></div></div>`).join('')
+      <div class="btns"><button class="btn-sub" onclick="editT(${i})">編集</button><button class="btn-sub" onclick="copyT(${i})">複製して新規作成</button><button class="btn-sub" onclick="popT(${i})">POP設定</button><button class="btn-sub" onclick="ordT(${i})">注文設定</button>${t.active ? '' : `<button class="btn-sub del" onclick="delT(${i})">削除</button>`}</div></div>`).join('')
       : '<div class="card empty">イベントが登録されていません</div>') + '</div>';
 }
 async function setActive(i, on) {
@@ -959,6 +962,36 @@ async function setActive(i, on) {
   catch (e) { toast(netMsg(e)); }
   render();
 }
+/**
+ * イベントを消す。**元に戻せない。**
+ * 消す前に、何行消えるかをサーバーに数えさせて見せ、そのうえでイベント名を打たせる。
+ * 表示中のイベントはサーバー側で弾かれるので、ボタン自体も非表示のときだけ出す。
+ */
+async function delT(i) {
+  const t = S.admin.list[i];
+  let c;
+  try { c = await call('adminDeleteCount', S.admin.pin, t.id); }
+  catch (e) { return toast(errMsg(e)); }
+  const LABEL = { '在庫設定': '品目', '在庫切れログ': '在庫切れの記録', '日次残数': '日次の残数',
+    '卓': 'テーブル', '注文': '注文の明細', '受取記録': '受取の記録', 'ドリンク品切れ': 'ドリンクの品切れ' };
+  const nl = String.fromCharCode(10);
+  const lines = Object.keys(c.rows).filter(k => c.rows[k] > 0).map(k => '・' + (LABEL[k] || k) + '　' + c.rows[k] + '行');
+  const what = lines.length
+    ? lines.join(nl) + nl + '・集計シート「残数_' + t.name + '」'
+    : '（記録はありません）';
+  if (!confirm('「' + t.name + '」を消します。' + nl + nl + '次のものが消えます。' + nl + what + nl + nl +
+    'POP設定の写真とドリンクの一覧は全イベント共通なので残ります。' + nl + nl +
+    'これは元に戻せません。続けますか？')) return;
+  const typed = prompt('消すなら、イベント名をそのまま入力してください。' + nl + nl + t.name, '');
+  if (typed == null) return;
+  try {
+    const r = await call('adminDeleteTournament', S.admin.pin, t.id, typed);
+    S.admin.list = r.list;
+    toast('「' + r.name + '」を消しました');
+  } catch (e) { toast(errMsg(e)); }
+  render();
+}
+
 /* ===== 卓上注文の設定（卓・QR・受付の開閉） ===== */
 const ORDER_BASE = 'https://tanakat-design.github.io/keishoku/order.html';
 async function ordT(i) {

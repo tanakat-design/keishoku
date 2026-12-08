@@ -69,6 +69,7 @@ const API = {
   adminTables: adminTables, adminSaveTable: adminSaveTable, adminOrderOpen: adminOrderOpen,
   adminOrderToken: adminOrderToken, adminSetTables: adminSetTables, adminPreviewTables: adminPreviewTables,
   adminDrinks: adminDrinks, adminSaveDrinks: adminSaveDrinks, markDrinkOut: markDrinkOut,
+  adminDeleteCount: adminDeleteCount, adminDeleteTournament: adminDeleteTournament,
 };
 function doPost(e) {
   let out;
@@ -1470,5 +1471,76 @@ function setupInfo() {
     sh.getRange(1, 2, rows.length, 1).setNumberFormat('@');
     try { SpreadsheetApp.getUi().alert('「' + NAME + '」シートを更新しました。'); } catch (e) { /* エディタから実行した場合 */ }
     return NAME;
+  });
+}
+
+/* ---------- イベントを消す ---------- */
+
+/**
+ * イベントIDが入っている列（0始まり）。
+ * ここに無いシート（POP設定・通知待ち・ドリンク）は全イベント共通なので消さない。
+ * 列を足したりシートを增やしたら、ここも見直す。
+ */
+const TID_COL = (function () {
+  const m = {};
+  m[SH.TOURN] = 0; m[SH.STOCK] = 0; m[SH.LOG] = 1; m[SH.CLOSE] = 0;
+  m[SH.TABLE] = 0; m[SH.ORDER] = 2; m[SH.RECV] = 0; m[SH.DOUT] = 0;
+  return m;
+})();
+
+/** そのイベントに紐付く行数を数える。読むだけ。消す前に画面で見せるため */
+function adminDeleteCount(pin, tid) {
+  admin_(pin);
+  tid = str_(tid);
+  const t = tournaments_().filter(function (x) { return x.id === tid; })[0];
+  if (!t) throw new Error('イベントが見つかりません');
+  const rows = {};
+  Object.keys(TID_COL).forEach(function (name) {
+    if (name === SH.TOURN) return;
+    const c = TID_COL[name];
+    rows[name] = rowsSoft_(name).filter(function (r) { return str_(r[c]) === tid; }).length;
+  });
+  return { id: t.id, name: t.name, active: t.active, rows: rows };
+}
+
+/**
+ * イベントを消す。**元には戻せない。**
+ *
+ * 止め具を二重にしてある。
+ *   1. 表示中（有効）のイベントは消せない。先に「非表示」にする——開催中の誤削除を防ぐ
+ *   2. name に画面で打った名前を渡し、一致しなければ消さない——行の取り違えを防ぐ
+ *
+ * 消すのはイベントIDで紐付く行と、集計の「残数_イベント名」シート。
+ * POP設定・ドリンク・通知待ちは全イベント共通なので残る。
+ */
+function adminDeleteTournament(pin, tid, name) {
+  admin_(pin);
+  tid = str_(tid);
+  return withLock_(function () {
+    const t = tournaments_().filter(function (x) { return x.id === tid; })[0];
+    if (!t) throw new Error('イベントが見つかりません');
+    if (t.active) throw new Error('表示中のイベントは消せません。先に「非表示」にしてください');
+    if (str_(name) !== str_(t.name)) throw new Error('イベント名が一致しません。消すイベントの名前をそのまま入力してください');
+    const removed = {};
+    Object.keys(TID_COL).forEach(function (s2) {
+      const c = TID_COL[s2];
+      let n = 0;
+      try {
+        replace_(s2, function (r) { const hit = str_(r[c]) === tid; if (hit) n++; return hit; }, []);
+      } catch (e) { n = 0; }   // そのシートがまだ無い
+      removed[s2] = n;
+    });
+    // 集計のシート（E1 にイベントIDが入っている）も消す
+    let sheets = 0;
+    try {
+      const book = book_();
+      const fixed = Object.keys(HEAD);
+      if (book.getSheets && book.deleteSheet) {
+        book.getSheets().forEach(function (x) {
+          if (fixed.indexOf(x.getName()) < 0 && str_(x.getRange('E1').getValue()) === tid) { book.deleteSheet(x); sheets++; }
+        });
+      }
+    } catch (e) { /* 集計シートが無くても削除自体は成立させる */ }
+    return { name: t.name, removed: removed, sheets: sheets, list: adminList(pin) };
   });
 }

@@ -74,7 +74,7 @@ const Logger = { last: '', log(m) { Logger.last = String(m); } };
 const ctx = { Utilities, SpreadsheetApp, PropertiesService, LockService, UrlFetchApp, MailApp, ScriptApp, ContentService, HtmlService, Logger, console, Date, Math, JSON, String, Number, Object, Array, isNaN, parseInt, parseFloat };
 const vm = require('vm');
 vm.createContext(ctx);
-vm.runInContext(src + '\nthis.__x = { placeOrder, getOrder, setOrder, normItems_, inHours_, recvAt_, bizDate_, tables_, onSale_, limitCheck_, adminSaveTable, adminOrderOpen, adminOrderToken, adminSetTables, adminPreviewTables, parseTableSpec_, parseTableRows_, getOrderMenu, openOrders_, SH, HEAD, ORD, rnd_, addDay_, hm2_, validDT_, adminSave, adminTables, getTournaments, staffLogin, notifyPush_, sendPending, stale_, popPrices_, getDayState, testNotify, markReceived, markSoldOut, cancelSoldOut, submitClose, hm_, drinks_, drinkList_, drinkOut_, markDrinkOut, adminDrinks, adminSaveDrinks };', ctx);
+vm.runInContext(src + '\nthis.__x = { placeOrder, getOrder, setOrder, normItems_, inHours_, recvAt_, bizDate_, tables_, onSale_, limitCheck_, adminSaveTable, adminOrderOpen, adminOrderToken, adminSetTables, adminPreviewTables, parseTableSpec_, parseTableRows_, getOrderMenu, openOrders_, SH, HEAD, ORD, rnd_, addDay_, hm2_, validDT_, adminSave, adminTables, getTournaments, staffLogin, notifyPush_, sendPending, stale_, popPrices_, getDayState, testNotify, markReceived, markSoldOut, cancelSoldOut, submitClose, hm_, drinks_, drinkList_, drinkOut_, markDrinkOut, adminDrinks, adminSaveDrinks, adminDeleteCount, adminDeleteTournament, TID_COL, adminSetActive };', ctx);
 const X = ctx.__x;
 
 /* ---- 下ごしらえ ---- */
@@ -547,6 +547,46 @@ console.log('[スタッフ画面に返す卓の一覧]');
   ok('空にすると一覧が消える', X.drinks_().length === 0);
   ok('ドリンクが無くても軽食は頼める', !!X.placeOrder('T1', TK, '3', '6', [{ name: 'おにぎり', qty: 1 }], 'dreq-6').id);
   ok('ドリンクが無くても注文画面は開く', Array.isArray(X.getOrderMenu('T1', TK).drinks) && X.getOrderMenu('T1', TK).drinks.length === 0);
+})();
+
+(function () {
+  console.log('');
+  console.log('[イベントを消す]');
+  const PIN = PROPS.ADMIN_PIN;
+  const D = X.bizDate_();
+  DB[X.SH.TOURN].push(['TDEL', '消すイベント', '5555', '有効', new Date(), '受付中', '', 'TOKDELETE000000z']);
+  DB[X.SH.STOCK].push(['TDEL', '消すイベント', D, 1, '弁当', 10, '店', '07:00', '', '', '', '']);
+  DB[X.SH.LOG].push([new Date(), 'TDEL', '消すイベント', D, '弁当', '誰か', '有効', '', '', 'r1', '', '']);
+  DB[X.SH.CLOSE].push(['TDEL', '消すイベント', D, '弁当', 10, 2, 8, '', '', new Date()]);
+  DB[X.SH.TABLE].push(['TDEL', '1', 9, '', '有効', new Date(), '']);
+  DB[X.SH.ORDER].push(['OD1', 1, 'TDEL', '消すイベント', D, '1', '1', '弁当', 1, '', '受付', '', 'k', 'rq', new Date(), '', '', '', '', '']);
+  DB[X.SH.RECV].push(['TDEL', '消すイベント', D, '店', '07:00', '受取済み', new Date(), '誰か', new Date()]);
+  DB[X.SH.DOUT].push(['TDEL', D, 'コーラ', new Date(), '誰か']);
+  const before = {};
+  Object.keys(X.TID_COL).forEach(k => { before[k] = DB[k].length; });
+
+  const cnt = X.adminDeleteCount(PIN, 'TDEL');
+  ok('何行消えるか数えられる', cnt.name === '消すイベント' && cnt.rows[X.SH.STOCK] === 1 && cnt.rows[X.SH.ORDER] === 1, JSON.stringify(cnt.rows));
+  ok('数えるだけでは消えない', DB[X.SH.STOCK].length === before[X.SH.STOCK]);
+
+  throws('表示中は消せない', () => X.adminDeleteTournament(PIN, 'TDEL', '消すイベント'), /非表示/);
+  X.adminSetActive(PIN, 'TDEL', false);
+  throws('名前が違えば消せない', () => X.adminDeleteTournament(PIN, 'TDEL', 'ちがう名前'), /一致しません/);
+  throws('管理者PINが要る', () => X.adminDeleteTournament('0000', 'TDEL', '消すイベント'), /PIN|権限|管理/);
+  throws('無いイベント', () => X.adminDeleteTournament(PIN, 'TZZZ', 'x'), /見つかりません/);
+  ok('ここまででは1行も消えていない', DB[X.SH.ORDER].filter(r => String(r[2]) === 'TDEL').length === 1);
+
+  const res = X.adminDeleteTournament(PIN, 'TDEL', '消すイベント');
+  ok('消せた', res.name === '消すイベント', JSON.stringify(res.removed));
+  Object.keys(X.TID_COL).forEach(k => {
+    const c = X.TID_COL[k];
+    const left = DB[k].filter(r => String(r[c]) === 'TDEL');
+    ok('消えた：' + k, left.length === 0, JSON.stringify(left));
+  });
+  ok('イベント一覧からも消えた', !X.getTournaments().list.some(t => t.id === 'TDEL'));
+  ok('ほかのイベントは残っている', DB[X.SH.STOCK].some(r => String(r[0]) === 'T1'), String(DB[X.SH.STOCK].length));
+  ok('全イベント共通のシートは触らない', DB[X.SH.POP].length > 0);
+  throws('消したあとは見つからない', () => X.adminDeleteCount(PIN, 'TDEL'), /見つかりません/);
 })();
 
 if (fail) { console.log('\n[通知待ちシートの中身]'); console.log(JSON.stringify(DB[X.SH.NOTIFY])); }
