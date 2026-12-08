@@ -93,6 +93,7 @@ function onOpen() {
     .addItem('管理者PINを再発行', 'resetAdminPin')
     .addItem('通知のトリガーを設定', 'setupTriggers')
     .addItem('通知をテスト送信', 'testNotify')
+    .addItem('設定メモを作る・更新', 'setupInfo')
     .addToUi();
 }
 
@@ -1407,3 +1408,67 @@ function hm_(d) { return Utilities.formatDate(d, TZ, 'HH:mm'); }
 function rhm_(v) { return v instanceof Date ? hm_(v) : str_(v); }
 function today_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }
 function newPin_() { return String(Math.floor(100000 + Math.random() * 900000)); }
+
+/**
+ * 「設定メモ」シートを作る（あれば書き直す）。
+ *
+ * PINやURLの控えを**スプレッドシートの中だけ**に置くためのシート。
+ * 手引き（manual-staff.html / manual-admin.html）は GitHub Pages の公開ページなので、
+ * そこにはPINを書けない。このシートはスプレッドシートの共有相手だけが見られる。
+ *
+ * 管理者PINは**スクリプト プロパティから読んで書き込む**。コードに値を書かないので、
+ * リポジトリ（公開）にはPINが残らない。PINを再発行したら、もう一度これを実行する。
+ */
+function setupInfo() {
+  const NAME = '設定メモ';
+  const PAGES = 'https://tanakat-design.github.io/keishoku/';
+  const API = 'https://script.google.com/macros/s/AKfycbzCLMde4qTOdRf06XvaUvqnHq3iKx6n3T_NXuQj_73kWVgeTVVCr8uoy8agzA7cvcSlNw/exec';
+  const WEBAPP_ID = '18bldE18xsyoErj76LxhIf60b5j7__kzLQ7pO2_AS4N_swxRCe5uY5pNQ';
+  const BOUND_ID = '1A-MfICMYBVBkASQjoxnacHcVh7cgsppcQ8WyPD1-8Ut1eKUPj2JH47oy';
+  const p = PropertiesService.getScriptProperties();
+  const or = function (v, alt) { return str_(v) || alt; };
+  const rows = [
+    ['項目', '値', 'メモ'],
+    ['■ 合い言葉', '', ''],
+    ['管理者PIN', or(p.getProperty('ADMIN_PIN'), '（未設定。メニューの「初期設定」で作られる）'),
+      '管理画面に入る番号。アルバイトには渡さない'],
+    ['スタッフPIN', '「イベント」シートのC列', 'イベントごとに違う。アルバイトに伝えるのはこちら'],
+    ['', '', ''],
+    ['■ URL', '', ''],
+    ['アプリ（スタッフ・管理者）', PAGES + '?openExternalBrowser=1', '末尾の引数はLINE内ブラウザを避けるため'],
+    ['アルバイト用の手引き', PAGES + 'manual-staff.html', 'アルバイトに配るのはこれ'],
+    ['管理者用の手引き', PAGES + 'manual-admin.html', 'やりたいことから引く。全手順に画面の写し付き'],
+    ['POPの表示テスト', PAGES + 'test.html', '見本データで開く。本番に触らない'],
+    ['POP本番・注文QR', '管理画面の「POP設定」「注文設定」', 'イベントごとに違うので、そこで出す'],
+    ['', '', ''],
+    ['■ しくみ', '', ''],
+    ['API_URL', API, '画面がサーバーを叩く先。「新しいデプロイ」を使うとこれが変わって壊れる'],
+    ['Webアプリのスクリプト', 'JOPT 軽食在庫管理アプリ' + String.fromCharCode(10) + '' + WEBAPP_ID,
+      '貼り替えもデプロイもこちら。管理者PINもこちらのプロパティ'],
+    ['シートに紐付くスクリプト', '無題のプロジェクト' + String.fromCharCode(10) + '' + BOUND_ID,
+      'このメニューはここから出ている。「管理者PINを表示」は別の番号を見せるので見ない'],
+    ['通知の送り先', or(p.getProperty('NOTIFY_KIND'), '（未設定）'), 'discord / slack / line / mail'],
+    ['', '', ''],
+    ['■ このシートについて', '', ''],
+    ['公開しない', 'PINが書いてある', '手引きは誰でも見られる公開ページなので、PINはこちらにだけ置く'],
+    ['更新の仕方', 'メニュー「軽食アプリ」→「設定メモを作る・更新」', 'PINを再発行したらもう一度実行する'],
+    ['書き換えられる', '実行すると全部上書き', '自分で足したメモは消えるので、別のシートに書く'],
+  ];
+  return withLock_(function () {
+    const book = book_();
+    const sh = book.getSheetByName(NAME) || book.insertSheet(NAME);
+    sh.clear();
+    sh.getRange(1, 1, rows.length, 3).setValues(rows).setVerticalAlignment('top').setWrap(true);
+    sh.getRange(1, 1, 1, 3).setFontWeight('bold').setBackground('#f1f3f4');
+    sh.setFrozenRows(1);
+    sh.setColumnWidth(1, 210); sh.setColumnWidth(2, 430); sh.setColumnWidth(3, 420);
+    // 見出し行（■）を目立たせる
+    rows.forEach(function (r, i) {
+      if (String(r[0]).charAt(0) === '■') sh.getRange(i + 1, 1, 1, 3).setFontWeight('bold').setBackground('#e8f0fd');
+    });
+    // PINの行は文字扱いにする（先頭の0が消えないよう）
+    sh.getRange(1, 2, rows.length, 1).setNumberFormat('@');
+    try { SpreadsheetApp.getUi().alert('「' + NAME + '」シートを更新しました。'); } catch (e) { /* エディタから実行した場合 */ }
+    return NAME;
+  });
+}
