@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="軽食在庫管理アプリの管理者用の手引き。やりたいことから引く。実際の画面の写し付き。">
+<meta name="description" content="軽食在庫管理アプリの管理者用の手引き。やりたいことから引く。全部の手順に実際の画面の写しが付いている。">
 <style>
 /* GitHub Pages で単体で開くときの土台。Artifact 側の既定と同じにしてある */
 :root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -139,6 +139,15 @@ footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);color:v
 .where p:last-child{margin-bottom:0}
 .lead{font-size:17.5px;margin:0 0 16px}
 h2 .no{background:var(--fg)}
+
+/* 画面に出る文面をそのまま写す箱（確認のダイアログは写真に撮れないため） */
+.dlg{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;
+  padding:14px 16px;margin:0 0 16px;font-size:15.5px;line-height:1.75;white-space:pre-wrap;
+  font-family:ui-monospace,SFMono-Regular,Menlo,"Hiragino Kaku Gothic ProN",monospace}
+.dlg .cap{display:block;font-family:var(--display);font-size:13.5px;color:var(--muted);margin-bottom:6px;white-space:normal}
+figure.shot img{max-width:360px}
+.shotrow{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:0 0 18px}
+.shotrow figure{margin:0}
 </style>
 
 <div class="wrap">
@@ -161,7 +170,7 @@ h2 .no{background:var(--fg)}
 
 <header>
   <h1>管理者用<br>かんたん手引き</h1>
-  <p class="lede">やりたいことから引く。上の並びから選んでも、順に読んでもいい。画像はすべて実際の画面（中身はテスト用の作り物）。</p>
+  <p class="lede">やりたいことから引く。上の並びから選んでも、順に読んでもいい。<strong>どの手順にも実際の画面の写しを付けてある</strong>（中身はテスト用の作り物）。</p>
 </header>
 
 <div class="note ok">
@@ -173,21 +182,39 @@ h2 .no{background:var(--fg)}
 
 <h2 id="open"><span class="no">1</span>管理画面を開きたいときは</h2>
 <ol class="steps">
-  <li><b>アプリを開く</b><br>スタッフと同じURLを開く。</li>
-  <li><b>いちばん下の「管理者メニュー」を押す</b><br>ログイン画面の下にある小さな文字。</li>
-  <li><b>管理者PINを入れる</b><br>スタッフPINとは別の番号。</li>
+  <li><b>アプリを開く</b><br>スタッフと同じURL。開くとログイン画面が出る。</li>
+  <li><b>いちばん下の「管理者メニュー」を押す</b><br>青い「開始」ボタンの<strong>下</strong>にある小さな文字。</li>
 </ol>
+
+<figure class="shot">
+  <img src="assets/manual/adm-login.jpg" alt="ログイン画面。イベントを選ぶ欄、スタッフPIN、名前、青い開始ボタン、そのいちばん下に管理者メニューの文字がある" loading="lazy">
+  <figcaption>青い「開始」の<b>下</b>の「管理者メニュー」。ここが入口。</figcaption>
+</figure>
+
+
+<ol class="steps" style="counter-reset:s 2">
+  <li><b>管理者PINを入れて「ログイン」</b><br>スタッフPINとは<strong>別の番号</strong>。右の「表示」を押すと入れた中身が見える。</li>
+</ol>
+
+<figure class="shot">
+  <img src="assets/manual/adm-pin.jpg" alt="管理者メニューの画面。管理者PINの入力欄と、青いログインボタンだけがある" loading="lazy">
+  <figcaption>管理者PINを入れて「ログイン」。右の「表示」で中身が見える。</figcaption>
+</figure>
+
 
 <div class="where">
   <b>管理者PINが分からないときは</b>
-  <p>この手引きは誰でも見られる公開ページなので、PINは書いていない。Apps Script の「JOPT 軽食在庫管理アプリ」を開き、<strong>プロジェクトの設定 → スクリプト プロパティ → <code>ADMIN_PIN</code></strong> を見る。</p>
+  <p>この手引きは<strong>誰でも見られる公開ページ</strong>なので、PINは書いていない。Apps Script の「JOPT 軽食在庫管理アプリ」を開き、<strong>プロジェクトの設定 → スクリプト プロパティ → <code>ADMIN_PIN</code></strong> を見る。</p>
   <p style="margin-top:8px">スプレッドシートのメニューにある「管理者PINを表示」は<strong>別のスクリプトの番号</strong>を見せるので合わない。そちらは見ない。</p>
 </div>
 
+<p>ログインすると、この一覧が出る。<strong>ここがすべての入口。</strong></p>
+
 <figure class="shot">
   <img src="assets/manual/adm-list.jpg" alt="管理画面のイベント一覧。イベントごとにカードがあり、表示・非表示のチェック、編集・複製して新規作成・POP設定・注文設定のボタンが並んでいる" loading="lazy">
-  <figcaption>開くとこの一覧が出る。ここがすべての入口。</figcaption>
+  <figcaption>ここから編集・POP設定・注文設定に入る。下の灰色のカードは非表示のイベント。</figcaption>
 </figure>
+
 
 <div class="note warn">
   <b>「表示」のチェックの意味</b>
@@ -195,9 +222,9 @@ h2 .no{background:var(--fg)}
 </div>
 
 <h2 id="new"><span class="no">2</span>新しいイベントを作りたいときは</h2>
-<p>ゼロから作るより、<strong>前回のイベントを「複製して新規作成」するほうが速い</strong>。店舗や品目の形がそのまま残る。</p>
+<p>ゼロから作るより、<strong>前回のイベントを「複製して新規作成」するほうが速い</strong>。店舗や品目の形がそのまま残る。どちらのボタンも上の一覧のカードにある。</p>
 <ol class="steps">
-  <li><b>一覧で前回のイベントの「複製して新規作成」を押す</b><br>新しく作るなら、いちばん上の「＋ 新しいイベントを作成」。</li>
+  <li><b>一覧で前回のイベントの「複製して新規作成」を押す</b><br>まっさらから作るなら、いちばん上の「＋ 新しいイベントを作成」。</li>
   <li><b>イベント名を直す</b><br>名前にブランド名を入れると、POPのデザインが自動で切り替わる。</li>
   <li><b>スタッフPINを決める</b><br>数字4〜8桁。<strong>アルバイトに伝えるのはこの番号</strong>。管理者PINは渡さない。</li>
   <li><b>「表示する」にチェック</b><br>準備が終わるまでは外しておいてもいい。</li>
@@ -208,20 +235,44 @@ h2 .no{background:var(--fg)}
   <figcaption>この3つを決める。あとは下に続く開催日の設定。</figcaption>
 </figure>
 
+
 <h2 id="csv"><span class="no">3</span>軽食の中身を入れたいときは</h2>
 <p>運営シートの「軽食」タブから、全開催日ぶんをまとめて取り込める。手で打つ必要はない。</p>
 <ol class="steps">
   <li><b>運営シートの「軽食」タブを CSV で書き出す</b><br>ファイル → ダウンロード → カンマ区切り形式。</li>
   <li><b>イベントの「編集」を開く</b></li>
   <li><b>「CSVファイルを選んで取り込む」で、いま落としたファイルを選ぶ</b></li>
-  <li><b>出てきた確認の数を見る</b><br>「◯日分・◯品目を読み取りました」と出る。<strong>日数と品目数がシートと合っているか必ず見る。</strong></li>
-  <li><b>いちばん下の青い「保存」を押す</b><br>ここを押すまでスプレッドシートには入らない。</li>
 </ol>
 
 <figure class="shot">
   <img src="assets/manual/adm-csv.jpg" alt="CSV取り込みの欄。受取時間帯ごとに分けるのチェック、賞味期限の時間の入力欄、CSVファイルを選んで取り込むボタン、貼り付け用のテキスト欄が並んでいる" loading="lazy">
   <figcaption>ファイルを選ぶか、シートをコピーして欄に貼り付ける。</figcaption>
 </figure>
+
+
+<ol class="steps" style="counter-reset:s 3">
+  <li><b>出てきた確認の数を見る</b><br><strong>日数と品目数がシートと合っているか必ず見る。</strong>合っていなければ「キャンセル」。</li>
+</ol>
+
+<div class="dlg"><span class="cap">出てくる文面（例）</span>4日分・66品目を読み取りました。
+11/26(木) 3受取・11品目
+11/27(金) 6受取・22品目
+11/28(土) 6受取・22品目
+11/29(日) 3受取・11品目
+
+賞味期限：シートから18受取
+
+現在の開催日と軽食の設定を置き換えますか？</div>
+
+<ol class="steps" style="counter-reset:s 4">
+  <li><b>いちばん下の青い「保存」を押す</b><br><strong>ここを押すまでスプレッドシートには入らない。</strong></li>
+</ol>
+
+<figure class="shot">
+  <img src="assets/manual/adm-save.jpg" alt="編集画面のいちばん下。受取を追加、開催日を追加のボタンと、画面下に固定された青い保存ボタン" loading="lazy">
+  <figcaption>この青い「保存」を押すまで、何も保存されていない。</figcaption>
+</figure>
+
 
 <div class="note warn">
   <b>確認の画面に「読み取れなかった値」が出たら</b>
@@ -236,6 +287,7 @@ h2 .no{background:var(--fg)}
   <figcaption>1つのかたまりに、店舗・時間・期限・支払い・品目が入る。</figcaption>
 </figure>
 
+
 <div class="tw"><table>
 <tr><th>欄</th><th>何に使われるか</th></tr>
 <tr><td>店舗</td><td>受取タブの見出し。期限切れの単位にもなる</td></tr>
@@ -246,18 +298,21 @@ h2 .no{background:var(--fg)}
 <tr><td>品目名・在庫数</td><td>在庫切れ記録と期限切れ入力の対象</td></tr>
 </table></div>
 
+<p>直したら、やはり<strong>いちばん下の「保存」</strong>。</p>
+
 <div class="note danger">
   <b>品目名は変えない</b>
   <p style="margin:6px 0 0">在庫切れのログは<strong>品目名で紐付いている</strong>。イベントの途中で名前を変えると、それまでの記録とつながらなくなり、集計が合わなくなる。</p>
 </div>
 
 <h2 id="pay"><span class="no">5</span>支払いだけ入れ直したいときは</h2>
-<p>イベントが始まったあとに金額が決まった、という場合に使う専用の入口。</p>
+<p>イベントが始まったあとに金額が決まった、という場合に使う専用の入口。同じ編集画面の下のほうにある。</p>
 
 <figure class="shot">
   <img src="assets/manual/adm-pay.jpg" alt="CSVから支払いだけ取り込むボタンと、その上の説明文" loading="lazy">
-  <figcaption>同じ編集画面の下のほうにある。</figcaption>
+  <figcaption>同じ編集画面の下のほうにある。こちらは品目を触らない。</figcaption>
 </figure>
+
 
 <div class="note warn">
   <b>ふつうの取り込みを使ってはいけない</b>
@@ -270,16 +325,21 @@ h2 .no{background:var(--fg)}
   <li><b>一覧で「注文設定」を押す</b></li>
   <li><b>「テーブルの設定」の欄に番号を書く</b><br><code>101-110</code> のように範囲で書ける。カンマ・空白・改行で区切る。</li>
   <li><b>フロアで分けたいときは、行の頭に書く</b><br>こう書くと、スタッフ画面の「担当する卓」のボタンが <strong>B2</strong> と <strong>6F</strong> の2つになる。</li>
-  <li><b>「確認」で数を見てから「この内容にする」</b></li>
 </ol>
 
-<pre style="background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;overflow-x:auto;font-size:15px;margin:0 0 16px"><code style="background:none;padding:0">B2: 100-102, 201-212, 301-314, 401-406
-6F: 600-620</code></pre>
+<pre style="background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;overflow-x:auto;font-size:15px;margin:0 0 16px"><code style="background:none;padding:0">B2: 100-102, 201-203
+6F: 600-604</code></pre>
+
+<ol class="steps" style="counter-reset:s 3">
+  <li><b>「確認」を押して、卓数とフロアの分かれ方を見る</b></li>
+  <li><b>よければ「この内容にする」</b></li>
+</ol>
 
 <figure class="shot">
-  <img src="assets/manual/adm-tables.jpg" alt="テーブルの設定の欄。フロア名を頭に付けた卓番号が書かれ、席数の欄と確認ボタン、この内容にするボタンが並んでいる" loading="lazy">
-  <figcaption>フロア名を書かなければ、卓番号の百の位でまとまる。</figcaption>
+  <img src="assets/manual/adm-preview.jpg" alt="テーブルの設定の欄。フロア名を頭に付けた卓番号が書かれ、確認を押した結果として11卓になりますとフロアごとの内訳が青い枠で出ている" loading="lazy">
+  <figcaption>「確認」を押すと、卓数とフロアの分かれ方がこう出る。</figcaption>
 </figure>
+
 
 <div class="note danger">
   <b>書かなかった卓は消える</b>
@@ -291,7 +351,7 @@ h2 .no{background:var(--fg)}
 <ol class="steps">
   <li><b>1行に1つ書く</b><br>行の終わりの数字がドリチケ枚数になる（省略してもいい）。</li>
   <li><b>一時的に隠したいものは頭に # を付ける</b><br>行は残るので、またすぐ戻せる。</li>
-  <li><b>「この内容にする」を押す</b></li>
+  <li><b>「この内容にする」を押す</b><br>確認が出るので、種類数を見てから「OK」。</li>
 </ol>
 
 <figure class="shot">
@@ -299,38 +359,69 @@ h2 .no{background:var(--fg)}
   <figcaption>書いた行がそのまま一覧になる。書かなかったものは消える。</figcaption>
 </figure>
 
+
+<div class="dlg"><span class="cap">出てくる文面（例）</span>ドリンクを3種類にします。
+
+コーラ 1
+ウーロン茶 1
+ハイボール 2
+
+この一覧は全イベントで共通です。よろしいですか？</div>
+
 <div class="note warn">
   <b>イベント中に切れたときは、ここを触らない</b>
   <p style="margin:6px 0 0">この一覧は全イベント共通なので、直すとほかのイベントにも効く。<strong>その日だけ止めたいときは、スタッフ画面の「注文」タブのボタンで品切れにする</strong>。アルバイトが自分で押せる。</p>
 </div>
 
 <h2 id="order"><span class="no">8</span>卓上注文を始めたいときは</h2>
+<p>始める前はこの状態。<strong>「いまは停止中」</strong>と出ていて、QRもまだ無い。</p>
+
+<figure class="shot">
+  <img src="assets/manual/adm-stop.jpg" alt="注文設定の上部。受付を開始するボタン、いまは停止中の表示、受付時間の入力欄と保存ボタンが並んでいる" loading="lazy">
+  <figcaption>始める前。「いまは停止中」でQRも出ていない。</figcaption>
+</figure>
+
+
 <ol class="steps">
-  <li><b>「受付を開始する」を押す</b><br>押すと下にQRが出る。</li>
   <li><b>受付時間を入れて「保存」</b><br><code>11:00-23:00</code> の形。深夜までなら <code>10:00-28:00</code>（28:00＝翌朝4時）。空にすれば時間の制限なし。</li>
+  <li><b>「受付を開始する」を押す</b><br>「いまは受付中」に変わり、下にQRが出る。</li>
 </ol>
 
 <figure class="shot">
   <img src="assets/manual/adm-order.jpg" alt="注文設定の上部。受付を停止するボタン、いまは受付中の表示、受付時間の入力欄と保存ボタンが並んでいる" loading="lazy">
-  <figcaption>「いまは受付中」と出ていれば、プレイヤーから注文できる。</figcaption>
+  <figcaption>「いまは受付中」になれば、プレイヤーから注文できる。</figcaption>
 </figure>
+
 
 <div class="note danger">
   <b>受付時間の書き間違いに注意</b>
   <p style="margin:6px 0 0"><code>11:00-23:00</code> と書くと<strong>0時すぎは受け付けない</strong>。深夜まで営業する会場で 23:00 と書くと、そこから先の注文が静かに全部弾かれる。<strong>「受付中」と出ていても、受付時間外なら届かない</strong>ので、画面の表示をそのまま読むこと。</p>
 </div>
 
+<ol class="steps" style="counter-reset:s 2">
+  <li><b>QRを印刷して、全部のテーブルに置く</b></li>
+</ol>
+
 <figure class="shot">
   <img src="assets/manual/adm-qr.jpg" alt="注文用QRのカード。QRコードの画像と、URLの欄、コピーと開くのボタン、QRを作り直すボタンが並んでいる" loading="lazy">
-  <figcaption>QRは<strong>イベントに1枚だけ</strong>。全部のテーブルに同じものを置く。</figcaption>
+  <figcaption>QRは<b>イベントに1枚だけ</b>。全部のテーブルに同じものを置く。</figcaption>
 </figure>
 
-<p>テーブル番号と席番号は<strong>プレイヤーが自分で選ぶ</strong>ので、卓ごとに違うQRを作る必要はない。印刷して各卓に置く。</p>
+
+<p>QRは<strong>イベントに1枚だけ</strong>。テーブル番号と席番号は<strong>プレイヤーが自分で選ぶ</strong>ので、卓ごとに違うQRを作る必要はない。</p>
 
 <div class="note danger">
   <b>「QRを作り直す」は押さない</b>
   <p style="margin:6px 0 0">押すと<strong>刷ってあるQRが一斉に使えなくなる</strong>。全部刷り直しになる。前のイベントのQRを無効にしたいときだけ使う。</p>
 </div>
+
+<p>プレイヤーがQRを読むと、この画面が開く。軽食とドリンクが分かれて出る。</p>
+
+<figure class="shot">
+  <img src="assets/manual/adm-player.jpg" alt="プレイヤーの注文画面。601番テーブル3番シートの見出しの下に、軽食の枠とドリンクの枠が分かれて並び、品目ごとにドリチケ枚数と個数のプラスマイナスボタンがある" loading="lazy">
+  <figcaption>プレイヤーに見える画面。卓と席は本人が選ぶ。</figcaption>
+</figure>
+
 
 <h2 id="pop"><span class="no">9</span>会場のモニターに映したいときは</h2>
 <ol class="steps">
@@ -341,20 +432,50 @@ h2 .no{background:var(--fg)}
 
 <figure class="shot">
   <img src="assets/manual/adm-pop.jpg" alt="POP設定の上部。モニターの向きを横・縦・縦（上下逆）から選ぶボタンと、2種類のURLの欄が並んでいる" loading="lazy">
-  <figcaption>向きを選んでからURLをコピーする。30秒ごとに自動で更新される。</figcaption>
+  <figcaption>向きを選んでからURLをコピーする。</figcaption>
 </figure>
 
-<p>写真とドリチケ枚数は、同じ画面の下で品目ごとに登録する。<strong>品目名ごとに覚えるので、次のイベントで同じ名前ならそのまま使われる</strong>。</p>
+
+<ol class="steps" style="counter-reset:s 3">
+  <li><b>写真とドリチケ枚数を品目ごとに入れる</b><br>同じ画面の下。<strong>品目名ごとに覚えるので、次のイベントで同じ名前ならそのまま使われる。</strong></li>
+</ol>
 
 <figure class="shot">
   <img src="assets/manual/adm-popitem.jpg" alt="写真とドリチケ枚数の欄。写真をまとめて選ぶボタンと、品目ごとに写真・ドリチケ枚数の入力欄・保存・写真を選ぶボタンが並んでいる" loading="lazy">
   <figcaption>ファイル名を品目名にしておけば「まとめて選ぶ」で自動で割り当たる。</figcaption>
 </figure>
 
+
+<p>開くとこう映る。30秒ごとに勝手に新しくなるので、置きっぱなしでいい。</p>
+
+<figure class="shot">
+  <img src="assets/manual/adm-popview.jpg" alt="会場のモニターに映したPOPの画面。紺色の背景にSPADIEのロゴ、軽食のタイルが4つ並び、売り切れのものはSOLD OUTと出ている。スートのキャラクターが画面を漂っている" loading="lazy">
+  <figcaption>実際に映る絵。売り切れは自動で SOLD OUT に変わる。</figcaption>
+</figure>
+
+
 <h2 id="end"><span class="no">10</span>イベントが終わったときは</h2>
 <ol class="steps">
-  <li><b>注文設定で「受付を停止する」</b><br>撤収中に注文が入らないようにする。</li>
-  <li><b>一覧で「表示」のチェックを外す</b><br>アルバイトのログイン画面から消える。<strong>テストで作ったイベントも忘れずに外す。</strong></li>
+  <li><b>注文設定で「受付を停止する」</b><br>撤収中に注文が入らないようにする。押すと「いまは停止中」に戻る。</li>
+</ol>
+
+<figure class="shot">
+  <img src="assets/manual/adm-stop.jpg" alt="注文設定の上部。受付を開始するボタンと、いまは停止中の表示" loading="lazy">
+  <figcaption>停止すると「いまは停止中」に戻り、注文が入らなくなる。</figcaption>
+</figure>
+
+
+<ol class="steps" style="counter-reset:s 1">
+  <li><b>一覧で「表示」のチェックを外す</b><br>アルバイトのログイン画面から消える。<strong>テストで作ったイベントも忘れずに外す。</strong>外すとカードが灰色になる。</li>
+</ol>
+
+<figure class="shot">
+  <img src="assets/manual/adm-list.jpg" alt="イベント一覧。上のカードは表示のチェックが入っており、下のカードは非表示で灰色になっている" loading="lazy">
+  <figcaption>下のカードが非表示にしたイベント。灰色になる。</figcaption>
+</figure>
+
+
+<ol class="steps" style="counter-reset:s 2">
   <li><b>集計を見る</b><br>スプレッドシートの「残数_イベント名」のシートに、品目ごとの期限切れ率が出ている。<strong>期限切れ率が50%を超えた品目は薄い赤</strong>。次回の発注数を決める材料になる。</li>
 </ol>
 
@@ -398,7 +519,7 @@ h2 .no{background:var(--fg)}
 </div></details>
 
 <details><summary>ドリンクが注文画面に出ない</summary><div>
-<p>3つ考えられる。<strong>一覧に書いていない</strong>、<strong>頭に # が付いて隠れている</strong>、<strong>スタッフがその日の品切れにした</strong>。最後のものは、スタッフ画面の「注文」タブでボタンがもう一度押せば戻る。</p>
+<p>3つ考えられる。<strong>一覧に書いていない</strong>、<strong>頭に # が付いて隠れている</strong>、<strong>スタッフがその日の品切れにした</strong>。最後のものは、スタッフ画面の「注文」タブでボタンをもう一度押せば戻る。</p>
 </div></details>
 
 <div class="faqgroup">そのほか</div>
@@ -419,11 +540,14 @@ h2 .no{background:var(--fg)}
 <p>そういう作りになっている。<strong>注文は在庫を減らさない</strong>。依頼として記録するだけで、在庫切れの記録とは別に扱う。注文は受付であって、提供の確約ではない。</p>
 </div></details>
 
+<details><summary>POPに写真が出ない</summary><div>
+<p>その品目の写真を登録していない。<strong>POP設定の「写真をまとめて選ぶ」</strong>で入れる。ファイル名を品目名にしておくと自動で割り当たる。</p>
+</div></details>
+
 <footer>
   <p>アルバイトに配るのは <a href="manual-staff.html">アルバイト用の手引き</a>。イベント前の準備（初回だけの設定）は、リポジトリの <code>SETUP-ORDER.md</code> にある。</p>
   <p>画面の写しはすべてテスト用の作り物。実在の店舗名・金額・PINは写していない。</p>
 </footer>
 
 </div>
-
 </body></html>
