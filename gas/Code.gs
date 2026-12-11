@@ -10,7 +10,7 @@
 
 const SPREADSHEET_ID = '1lBZbAOruZRdXtgd28UfQmsqQb0FgwO_kZZBTRCTA1p8';
 const TZ = 'Asia/Tokyo';
-const SH = { TOURN: 'イベント', STOCK: '在庫設定', LOG: '在庫切れログ', CLOSE: '日次残数', POP: 'POP設定', TABLE: '卓', ORDER: '注文', NOTIFY: '通知待ち', RECV: '受取記録', DRINK: 'ドリンク', DOUT: 'ドリンク品切れ' };
+const SH = { TOURN: 'イベント', STOCK: '在庫設定', LOG: '在庫切れログ', CLOSE: '日次残数', POP: 'POP設定', TABLE: '卓', ORDER: '注文', NOTIFY: '通知待ち', RECV: '受取記録', DRINK: 'ドリンク', DOUT: 'ドリンク品切れ', PUSH: 'プッシュ購読' };
 const HEAD = {
   [SH.TOURN]: ['イベントID', 'イベント名', 'スタッフPIN', '有効', '更新日時', '注文受付', '受付時間', '注文トークン'],
   [SH.STOCK]: ['イベントID', 'イベント名', '開催日', '表示順', '品目', '在庫数', '店舗', '受取時間', '賞味期限', '受取方法', '住所', '電話', '支払方法', '支払金額'],
@@ -26,18 +26,20 @@ const HEAD = {
   [SH.DRINK]: ['品目', 'ドリチケ', '表示順', '有効', '更新日時'],
   // 品切れにしたドリンク。イベント×開催日×品目ごとに1行だけ持ち、戻すと行が消える（受取記録と同じ作り）
   [SH.DOUT]: ['イベントID', '開催日', '品目', '記録日時', '入力者'],
+  // 端末への通知（Webプッシュ）の登録。端末（エンドポイント）ごとに1行で、やめると行が消える
+  [SH.PUSH]: ['イベントID', 'エンドポイント', 'p256dh', 'auth', '担当者', '登録日時', '失敗回数'],
 };
 // 文字列として保持する列（日付・PIN・時刻の自動変換を防ぐ）
 const TEXT_COLS = {
   // 支払金額は「38,000円」「７，４８０円」のように書かれるので数値にせず文字のまま持つ
   [SH.TOURN]: [1, 3, 7, 8], [SH.STOCK]: [1, 3, 8, 9, 12, 13, 14], [SH.LOG]: [2, 4, 10, 12], [SH.CLOSE]: [1, 3, 8], [SH.POP]: [1, 3],
   [SH.TABLE]: [1, 2, 4], [SH.ORDER]: [1, 3, 5, 6, 7, 13, 14], [SH.NOTIFY]: [1], [SH.RECV]: [1, 3, 5],
-  [SH.DRINK]: [1], [SH.DOUT]: [1, 2, 3],
+  [SH.DRINK]: [1], [SH.DOUT]: [1, 2, 3], [SH.PUSH]: [1, 2, 3, 4],
 };
 const TIME_COLS = {
   [SH.TOURN]: [5], [SH.LOG]: [1, 8, 11], [SH.CLOSE]: [10], [SH.POP]: [4],
   [SH.TABLE]: [6], [SH.ORDER]: [15, 18, 19], [SH.NOTIFY]: [5, 6], [SH.RECV]: [7, 9],
-  [SH.DRINK]: [5], [SH.DOUT]: [4],
+  [SH.DRINK]: [5], [SH.DOUT]: [4], [SH.PUSH]: [6],
 };
 /* 注文の設定（必要なら変える） */
 const ORD = {
@@ -70,6 +72,7 @@ const API = {
   adminOrderToken: adminOrderToken, adminSetTables: adminSetTables, adminPreviewTables: adminPreviewTables,
   adminDrinks: adminDrinks, adminSaveDrinks: adminSaveDrinks, markDrinkOut: markDrinkOut,
   adminDeleteCount: adminDeleteCount, adminDeleteTournament: adminDeleteTournament,
+  getPushKey: getPushKey, savePush: savePush, deletePush: deletePush,
 };
 function doPost(e) {
   let out;
@@ -94,6 +97,7 @@ function onOpen() {
     .addItem('管理者PINを再発行', 'resetAdminPin')
     .addItem('通知のトリガーを設定', 'setupTriggers')
     .addItem('通知をテスト送信', 'testNotify')
+    .addItem('端末への通知をテスト送信', 'testPush')
     .addItem('設定メモを作る・更新', 'setupInfo')
     .addToUi();
 }
@@ -729,7 +733,7 @@ function placeOrder(tid, token, table, seat, items, reqId) {
   check();
   const list = normItems_(items);
 
-  return withLock_(function () {
+  const made = withLock_(function () {
     // ロックを待っている間に、受付停止・トークン再発行・在庫切れ・期限到来が起きていることがある。
     // 保存の直前にもう一度ぜんぶ確かめる
     const again = findOrderByReq_(tid, reqId);
@@ -754,6 +758,10 @@ function placeOrder(tid, token, table, seat, items, reqId) {
     notifyPush_('注文', table + '番テーブルの' + c.seat + '番シートのプレイヤーに ' + label + ' を持っていってください。');
     return { id: id, key: key, lines: rows.map(rowToOrder_) };
   });
+  // 端末への通知はここで送る。「通知待ち」を通すと最大1分遅れるためである。
+  // 再送のとき（dup0）はここを通らないので、2重には鳴らない
+  webPush_(tid);
+  return made;
 }
 
 /** プレイヤーが自分の注文の状態を見る。照会キーが合うものだけ返す。PIN不要 */
@@ -1543,4 +1551,187 @@ function adminDeleteTournament(pin, tid, name) {
     } catch (e) { /* 集計シートが無くても削除自体は成立させる */ }
     return { name: t.name, removed: removed, sheets: sheets, list: adminList(pin) };
   });
+}
+
+/* ===== 端末への通知（Web プッシュ） =====
+ * 画面を閉じていても鳴らすための仕組み。ホーム画面に追加した軽食アプリに届く。
+ *
+ * 本文は付けない（payload なし）。本文を付けるには受信者ごとの鍵で暗号化する必要があり、
+ * GAS にその機能がないためである。サービスワーカーが「新しい注文があります」とだけ出す。
+ *
+ * 送るには VAPID の署名（ES256）が要る。Apps Script に ECDSA が無いので、
+ * P-256 の計算を BigInt で自前に持っている（p256Sign_）。鍵はスクリプト プロパティに入れる。
+ *   VAPID_KEY = 秘密鍵（base64url 32バイト）   VAPID_PUB = 公開鍵（base64url 65バイト）
+ *   VAPID_SUB = 連絡先（mailto: か https:。未設定なら画面のURL）
+ * どちらも無ければ getPushKey() が作る。作り直すと、登録済みの端末は全部登録し直しになる。
+ */
+const VAPID_DEF_SUB = 'https://tanakat-design.github.io/keishoku/';
+
+/* --- P-256（prime256v1）の計算。署名に必要な分だけ --- */
+const EC = {
+  p: BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff'),
+  n: BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551'),
+  gx: BigInt('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'),
+  gy: BigInt('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5'),
+};
+function ecMod_(a, m) { const r = a % m; return r < 0n ? r + m : r; }
+function ecPow_(b, e, m) { let r = 1n; b = ecMod_(b, m); while (e > 0n) { if (e & 1n) r = r * b % m; b = b * b % m; e >>= 1n; } return r; }
+function ecInv_(a, m) { return ecPow_(a, m - 2n, m); }
+/** ヤコビ座標での2倍。アフィンでやると毎回逆元が要って遅い */
+function ecDbl_(P) {
+  const p = EC.p, [X, Y, Z] = P;
+  if (Y === 0n) return [0n, 0n, 0n];
+  const A = X * X % p, B = Y * Y % p, C = B * B % p, ZZ = Z * Z % p;
+  const S = 2n * ((X + B) * (X + B) % p - A - C) % p;
+  const M = (3n * A + ecMod_(-3n, p) * (ZZ * ZZ % p)) % p;
+  const X3 = ecMod_(M * M - 2n * S, p);
+  return [X3, ecMod_(M * (S - X3) - 8n * C, p), ecMod_(2n * Y * Z, p)];
+}
+function ecAdd_(P, Q) {
+  const p = EC.p;
+  if (P[2] === 0n) return Q;
+  if (Q[2] === 0n) return P;
+  const Z1 = P[2] * P[2] % p, Z2 = Q[2] * Q[2] % p;
+  const U1 = P[0] * Z2 % p, U2 = Q[0] * Z1 % p;
+  const S1 = P[1] * Z2 % p * Q[2] % p, S2 = Q[1] * Z1 % p * P[2] % p;
+  const H = ecMod_(U2 - U1, p), R = ecMod_(S2 - S1, p);
+  if (H === 0n) return R === 0n ? ecDbl_(P) : [0n, 0n, 0n];
+  const H2 = H * H % p, H3 = H2 * H % p, U1H2 = U1 * H2 % p;
+  const X3 = ecMod_(R * R - H3 - 2n * U1H2, p);
+  return [X3, ecMod_(R * (U1H2 - X3) - S1 * H3, p), ecMod_(P[2] * Q[2] % p * H, p)];
+}
+function ecMul_(k, P) {
+  let R = [0n, 0n, 0n], Q = P;
+  while (k > 0n) { if (k & 1n) R = ecAdd_(R, Q); Q = ecDbl_(Q); k >>= 1n; }
+  return R;
+}
+/** ヤコビ座標をアフィンに戻す */
+function ecAff_(P) {
+  if (P[2] === 0n) return [0n, 0n];
+  const p = EC.p, zi = ecInv_(P[2], p), z2 = zi * zi % p;
+  return [P[0] * z2 % p, P[1] * z2 % p * zi % p];
+}
+
+/* --- バイト列と数の行き来。GAS のバイトは符号つき（-128〜127）なので揃える --- */
+function b2n_(bytes) { let n = 0n; for (let i = 0; i < bytes.length; i++) n = (n << 8n) | BigInt(bytes[i] & 255); return n; }
+function n2b_(n, len) { const out = []; for (let i = len - 1; i >= 0; i--) { out[i] = Number(n & 255n); n >>= 8n; } return out; }
+function b64u_(bytes) { return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, ''); }
+function unb64u_(s) { return Utilities.base64DecodeWebSafe(s + '='.repeat((4 - s.length % 4) % 4)); }
+function sha256_(bytes) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes); }
+function str2b_(s) { return Utilities.newBlob(s).getBytes(); }
+
+/** 乱数の種。Apps Script に暗号用の乱数が無いので、UUIDと時刻を混ぜてハッシュする */
+function rand32_() {
+  const s = Utilities.getUuid() + Utilities.getUuid() + Date.now() + Math.random();
+  return b2n_(sha256_(str2b_(s)));
+}
+
+/** ES256 の署名。返すのは r||s の64バイト */
+function p256Sign_(msgBytes, d) {
+  const n = EC.n, z = ecMod_(b2n_(sha256_(msgBytes)), n);
+  for (let i = 0; i < 8; i++) {
+    const k = ecMod_(rand32_(), n - 1n) + 1n;
+    const R = ecAff_(ecMul_(k, [EC.gx, EC.gy, 1n]));
+    const r = ecMod_(R[0], n);
+    if (r === 0n) continue;
+    const s = ecMod_(ecInv_(k, n) * (z + r * d), n);
+    if (s === 0n) continue;
+    return n2b_(r, 32).concat(n2b_(s, 32));
+  }
+  throw new Error('署名を作れませんでした');
+}
+
+/** 鍵を用意して公開鍵（base64url）を返す。無ければその場で作る */
+function vapidKeys_() {
+  const p = PropertiesService.getScriptProperties();
+  let d = str_(p.getProperty('VAPID_KEY')), pub = str_(p.getProperty('VAPID_PUB'));
+  if (!d || !pub) {
+    const k = ecMod_(rand32_(), EC.n - 1n) + 1n;
+    const Q = ecAff_(ecMul_(k, [EC.gx, EC.gy, 1n]));
+    d = b64u_(n2b_(k, 32));
+    pub = b64u_([4].concat(n2b_(Q[0], 32)).concat(n2b_(Q[1], 32)));
+    p.setProperty('VAPID_KEY', d);
+    p.setProperty('VAPID_PUB', pub);
+  }
+  return { d: d, pub: pub };
+}
+
+/** 画面が購読するときに使う公開鍵。PIN不要（秘密ではない） */
+function getPushKey() { return vapidKeys_().pub; }
+
+/** 送り先ごとの Authorization ヘッダー。同じ送り先なら使い回す */
+function vapidAuth_(origin, keys, cache) {
+  if (cache[origin]) return cache[origin];
+  const sub = str_(PropertiesService.getScriptProperties().getProperty('VAPID_SUB')) || VAPID_DEF_SUB;
+  const head = b64u_(str2b_(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
+  const body = b64u_(str2b_(JSON.stringify({ aud: origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: sub })));
+  const sig = b64u_(p256Sign_(str2b_(head + '.' + body), b2n_(unb64u_(keys.d))));
+  return (cache[origin] = 'vapid t=' + head + '.' + body + '.' + sig + ', k=' + keys.pub);
+}
+
+/** そのイベントで登録されている端末 */
+function pushSubs_(tid) {
+  return rowsSoft_(SH.PUSH).filter(function (r) { return str_(r[0]) === str_(tid); })
+    .map(function (r) { return { endpoint: str_(r[1]), staff: str_(r[4]) }; });
+}
+
+/**
+ * 登録されている端末に通知を飛ばす。本文は持たせない。
+ * 注文の書き込みが終わってから呼ぶ（ロックの中で外部通信をしない）。
+ * 失敗しても注文は成立させるので、例外は外に出さない。
+ */
+function webPush_(tid) {
+  try {
+    const subs = pushSubs_(tid);
+    if (!subs.length) return 0;
+    const keys = vapidKeys_(), cache = {};
+    const reqs = subs.map(function (s) {
+      const m = s.endpoint.match(/^(https:\/\/[^\/]+)/);
+      return {
+        url: s.endpoint, method: 'post', payload: '', muteHttpExceptions: true,
+        headers: { Authorization: vapidAuth_(m ? m[1] : '', keys, cache), TTL: '600', Urgency: 'high' },
+      };
+    });
+    const res = UrlFetchApp.fetchAll(reqs);   // まとめて投げる。端末が増えても待ち時間は増えない
+    const dead = [];
+    res.forEach(function (r, i) { const c = r.getResponseCode(); if (c === 404 || c === 410) dead.push(subs[i].endpoint); });
+    if (dead.length) withLock_(function () { replace_(SH.PUSH, function (r) { return dead.indexOf(str_(r[1])) >= 0; }, []); });
+    return res.filter(function (r) { return r.getResponseCode() < 300; }).length;
+  } catch (e) { return 0; }
+}
+
+/** この端末で通知を受け取る。スタッフPINで入れる */
+function savePush(tid, pin, staff, endpoint, p256dh, auth) {
+  staff_(tid, pin);
+  tid = str_(tid); endpoint = str_(endpoint);
+  if (!/^https:\/\//.test(endpoint) || endpoint.length > 1000) throw new Error('通知の登録先が正しくありません');
+  return withLock_(function () {
+    ensureSheet_(SH.PUSH);
+    // 同じ端末が押し直したら上書きする（行が増え続けないように）
+    replace_(SH.PUSH, function (r) { return str_(r[1]) === endpoint; },
+      [[tid, endpoint, str_(p256dh), str_(auth), str_(staff), new Date(), 0]]);
+    return true;
+  });
+}
+
+/** 通知をやめる */
+function deletePush(tid, pin, endpoint) {
+  staff_(tid, pin);
+  endpoint = str_(endpoint);
+  return withLock_(function () {
+    replace_(SH.PUSH, function (r) { return str_(r[1]) === endpoint; }, []);
+    return true;
+  });
+}
+
+/** 設定の確認用。メニューから実行して、自分の端末に1回送る */
+function testPush() {
+  const ui = SpreadsheetApp.getUi();
+  const subs = rowsSoft_(SH.PUSH);
+  if (!subs.length) { ui.alert('通知の登録がありません。\n\nスタッフ画面の「注文」タブで「通知を受け取る」を押してから、もう一度実行してください。'); return; }
+  const tids = {};
+  subs.forEach(function (r) { tids[str_(r[0])] = 1; });
+  let n = 0;
+  Object.keys(tids).forEach(function (t) { n += webPush_(t); });
+  ui.alert(n ? n + '台に送りました。端末に通知が出るか確かめてください。' : '送れませんでした。VAPIDの鍵と通知の登録を確かめてください。');
 }
