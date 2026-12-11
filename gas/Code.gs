@@ -183,6 +183,7 @@ function getDayState(tid, pin, date) {
   tbs.forEach(function (x) { if (x.floor) st.tableFloors[x.table] = x.floor; });
   st.drinks = drinkList_(str_(tid), date);   // 品切れボタンを出すため、スタッフ画面にも渡す
   st.closed = closedOrders_(tid, date);      // 直前に終わった明細。端末への通知が「配膳完了」を出すのに使う
+  st.alerts = dayAlerts_(st, date);          // 30分前の知らせ（賞味期限・受取）。端末への通知が使う
   return st;
 }
 
@@ -1155,11 +1156,12 @@ function testNotify() {
 /** メニューから1回押せば、通知のトリガーを作る */
 function setupTriggers() {
   ScriptApp.getProjectTriggers().forEach(function (tg) {
-    if (['sendPending', 'notifyExpiry'].indexOf(tg.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(tg);
+    if (['sendPending', 'notifyExpiry', 'pushAlerts'].indexOf(tg.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(tg);
   });
   ScriptApp.newTrigger('sendPending').timeBased().everyMinutes(1).create();
   ScriptApp.newTrigger('notifyExpiry').timeBased().everyMinutes(15).create();
-  try { SpreadsheetApp.getUi().alert('通知のトリガーを作りました（送信1分おき／期限の確認15分おき）'); } catch (e) {}
+  ScriptApp.newTrigger('pushAlerts').timeBased().everyMinutes(5).create();
+  try { SpreadsheetApp.getUi().alert('通知のトリガーを作りました（送信1分おき／期限の確認15分おき／端末への30分前の知らせ5分おき）'); } catch (e) {}
 }
 
 function popBase_(name) { return str_(name).replace(/(（[^）]*）)+$/, '').trim(); }
@@ -1329,6 +1331,82 @@ function state_(t, date) {
     }),
     closed: closed ? { at: Utilities.formatDate(closed.d, TZ, 'M/d HH:mm'), by: closed.by } : null,
   };
+}
+
+/* ---------- 30分前の知らせ（賞味期限・受取） ---------- */
+const ALERT_MIN = 30;   // 何分前から知らせるか
+
+/** 'yyyy-MM-dd' と 'HH:MM' から時刻を作る。24時超え（25:30 など）も読む */
+function alertAt_(date, hm) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(str_(hm));
+  if (!m || !/^\d{4}-\d{2}-\d{2}$/.test(str_(date))) return 0;
+  const base = new Date(date + 'T00:00:00+09:00').getTime();
+  return base + (Number(m[1]) * 60 + Number(m[2])) * 60000;
+}
+/** 'yyyy-MM-dd HH:mm' */
+function expAt_(s) {
+  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}:\d{2})/.exec(str_(s));
+  return m ? alertAt_(m[1], m[2]) : 0;
+}
+
+/**
+ * いまから ALERT_MIN 分以内に来る賞味期限と受取をまとめる。
+ * 在庫切れ・期限切れ数を入れた品目と、受取済みの受取は外す（もう知らせる必要がない）。
+ * 賞味期限は受取（店舗×受取時間×期限）ごとにまとめる。画面のバナーと同じまとめ方である。
+ */
+function dayAlerts_(st, date) {
+  const now = Date.now(), lim = now + ALERT_MIN * 60000;
+  const exp = {}, recv = {};
+  (st.items || []).forEach(function (it) {
+    if (it.recv && !(st.received || {})[it.store + '|' + it.recv]) {
+      const t = alertAt_(date, it.recv);
+      if (t > now && t <= lim) {
+        const k = 'r|' + date + '|' + it.store + '|' + it.recv;
+        recv[k] = { kind: 'recv', key: k, store: it.store, at: it.recv, min: Math.round((t - now) / 60000), names: [] };
+      }
+    }
+    if (it.exp && !it.soldOut && it.remain == null) {
+      const t = expAt_(it.exp);
+      if (t > now && t <= lim) {
+        const k = 'e|' + date + '|' + it.store + '|' + it.recv + '|' + it.exp;
+        const g = exp[k] || (exp[k] = { kind: 'exp', key: k, store: it.store, at: str_(it.exp).slice(11), min: Math.round((t - now) / 60000), names: [] });
+        const n = popBase_(it.name);
+        if (g.names.indexOf(n) < 0) g.names.push(n);
+      }
+    }
+  });
+  const out = [];
+  Object.keys(exp).forEach(function (k) { out.push(exp[k]); });
+  Object.keys(recv).forEach(function (k) { out.push(recv[k]); });
+  out.sort(function (a, b) { return a.min - b.min; });
+  return out;
+}
+
+/**
+ * 30分前になったら端末に通知する。5分おきのトリガーから呼ぶ。
+ * プッシュは本文を持てないので、ここでは「鳴らす」だけ。
+ * 文面は sw.js が getDayState の alerts から作る。
+ * 同じ知らせで何度も鳴らさないよう、送った鍵をスクリプト プロパティに覚える。
+ */
+function pushAlerts() {
+  const p = PropertiesService.getScriptProperties();
+  const noted = JSON.parse(p.getProperty('PUSH_ALERT_NOTED') || '{}');
+  const now = Date.now();
+  let changed = false;
+  tournaments_().filter(function (t) { return t.active; }).forEach(function (t) {
+    const date = bizDate_();
+    const fresh = dayAlerts_(state_(t, date), date).filter(function (a) { return !noted[a.key]; });
+    if (!fresh.length) return;
+    // 送れなかった端末があっても覚える。覚えないと5分おきに鳴り続ける
+    fresh.forEach(function (a) { noted[a.key] = now; });
+    changed = true;
+    try { webPush_(t.id); } catch (e) {}
+  });
+  if (changed) {
+    const keep = {}, old = now - 2 * 864e5;
+    Object.keys(noted).forEach(function (k) { if (noted[k] > old) keep[k] = noted[k]; });
+    p.setProperty('PUSH_ALERT_NOTED', JSON.stringify(keep));
+  }
 }
 
 function tournaments_() {

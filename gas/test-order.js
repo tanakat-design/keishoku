@@ -74,7 +74,7 @@ const Logger = { last: '', log(m) { Logger.last = String(m); } };
 const ctx = { Utilities, SpreadsheetApp, PropertiesService, LockService, UrlFetchApp, MailApp, ScriptApp, ContentService, HtmlService, Logger, console, Date, Math, JSON, String, Number, Object, Array, isNaN, parseInt, parseFloat };
 const vm = require('vm');
 vm.createContext(ctx);
-vm.runInContext(src + '\nthis.__x = { placeOrder, getOrder, setOrder, normItems_, inHours_, recvAt_, bizDate_, tables_, onSale_, limitCheck_, adminSaveTable, adminOrderOpen, adminOrderToken, adminSetTables, adminPreviewTables, parseTableSpec_, parseTableRows_, getOrderMenu, openOrders_, SH, HEAD, ORD, rnd_, addDay_, hm2_, validDT_, adminSave, adminTables, getTournaments, staffLogin, notifyPush_, sendPending, stale_, popPrices_, getDayState, testNotify, markReceived, markSoldOut, cancelSoldOut, submitClose, hm_, drinks_, drinkList_, drinkOut_, markDrinkOut, adminDrinks, adminSaveDrinks, adminDeleteCount, adminDeleteTournament, TID_COL, adminSetActive };', ctx);
+vm.runInContext(src + '\nthis.__x = { placeOrder, getOrder, setOrder, normItems_, inHours_, recvAt_, bizDate_, tables_, onSale_, limitCheck_, adminSaveTable, adminOrderOpen, adminOrderToken, adminSetTables, adminPreviewTables, parseTableSpec_, parseTableRows_, getOrderMenu, openOrders_, SH, HEAD, ORD, rnd_, addDay_, hm2_, validDT_, adminSave, adminTables, getTournaments, staffLogin, notifyPush_, sendPending, stale_, popPrices_, getDayState, testNotify, markReceived, markSoldOut, cancelSoldOut, submitClose, hm_, drinks_, drinkList_, drinkOut_, markDrinkOut, adminDrinks, adminSaveDrinks, adminDeleteCount, adminDeleteTournament, TID_COL, adminSetActive, dayAlerts_, alertAt_, expAt_, pushAlerts, closedOrders_ };', ctx);
 const X = ctx.__x;
 
 /* ---- 下ごしらえ ---- */
@@ -587,6 +587,36 @@ console.log('[スタッフ画面に返す卓の一覧]');
   ok('ほかのイベントは残っている', DB[X.SH.STOCK].some(r => String(r[0]) === 'T1'), String(DB[X.SH.STOCK].length));
   ok('全イベント共通のシートは触らない', DB[X.SH.POP].length > 0);
   throws('消したあとは見つからない', () => X.adminDeleteCount(PIN, 'TDEL'), /見つかりません/);
+})();
+
+/* ---- 30分前の知らせ ---- */
+(() => {
+  console.log('\n[30分前の知らせ]');
+  const now = Date.now();
+  const hm = ms => { const j = new Date(ms + 9 * 3600000); return String(j.getUTCHours()).padStart(2, '0') + ':' + String(j.getUTCMinutes()).padStart(2, '0'); };
+  const ymd = ms => { const j = new Date(ms + 9 * 3600000); return j.toISOString().slice(0, 10); };
+  const soon = now + 20 * 60000, far = now + 90 * 60000, past = now - 10 * 60000;
+  const date = ymd(now);
+  const st = {
+    received: {},
+    items: [
+      { name: 'からあげ', store: 'カスカード', recv: hm(soon), exp: ymd(soon) + ' ' + hm(soon), soldOut: null, remain: null },
+      { name: '遠いの',   store: 'ごりちゃん', recv: hm(far),  exp: ymd(far) + ' ' + hm(far),   soldOut: null, remain: null },
+      { name: '過ぎたの', store: 'ごまじぇ',   recv: hm(past), exp: ymd(past) + ' ' + hm(past), soldOut: null, remain: null },
+      { name: '売り切れ', store: 'カスカード', recv: hm(soon), exp: ymd(soon) + ' ' + hm(soon), soldOut: { time: '12:00' }, remain: null },
+      { name: '入力済み', store: 'カスカード', recv: hm(soon), exp: ymd(soon) + ' ' + hm(soon), soldOut: null, remain: 0 },
+    ],
+  };
+  const al = X.dayAlerts_(st, date);
+  const exp = al.filter(a => a.kind === 'exp'), rc = al.filter(a => a.kind === 'recv');
+  ok('30分以内の期限だけ拾う', exp.length === 1, JSON.stringify(exp.map(a => a.names)));
+  ok('売り切れと入力済みは外す', exp[0] && exp[0].names.length === 1 && exp[0].names[0] === 'からあげ', JSON.stringify(exp[0]));
+  ok('残り分数を返す', exp[0] && exp[0].min === 20, exp[0] && String(exp[0].min));
+  ok('30分以内の受取を拾う', rc.length === 1 && rc[0].store === 'カスカード', JSON.stringify(rc));
+
+  st.received['カスカード|' + hm(soon)] = { at: '12:00', by: '佐藤' };
+  ok('受取済みは知らせない', X.dayAlerts_(st, date).filter(a => a.kind === 'recv').length === 0);
+  ok('24時超えの受取時間も読む', X.alertAt_(date, '25:30') === X.alertAt_(date, '01:30') + 864e5);
 })();
 
 if (fail) { console.log('\n[通知待ちシートの中身]'); console.log(JSON.stringify(DB[X.SH.NOTIFY])); }

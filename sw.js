@@ -72,6 +72,7 @@ async function build() {
   // 完了・取消になった明細は orders から消えるので、消えただけでは見分けがつかない。
   // サーバーが直前に終わったぶんだけ closed で返してくれる
   const closed = d.closed || [];
+  const alerts = d.alerts || [];   // 30分前の知らせ（賞味期限・受取）
   const seen = (await idbGet('seen')) || {};
   const next = {};
   const fresh = [], taken = [], done = [];
@@ -85,6 +86,13 @@ async function build() {
     const k = o.id + '#' + o.no;
     next[k] = o.state;
     if (o.state === '完了' && seen[k] !== '完了') done.push(o);
+  });
+  // 知らせはいま出ているものを全部覚える。覚え直さないと、次の通知でまた鳴る
+  const newAlerts = [];
+  alerts.forEach(a => {
+    const k = 'a:' + a.key;
+    next[k] = '1';
+    if (seen[k] !== '1') newAlerts.push(a);
   });
   await idbSet('seen', next);
 
@@ -124,6 +132,17 @@ async function build() {
       ? tb.map(t => t + '番テーブル').join('、')
       : o.table + '番テーブル ' + o.seat + '番シート　' + itemText(done);
     out.tag = 'done';
+    return out;
+  }
+  if (newAlerts.length) {
+    // 賞味期限と受取の30分前。注文より急がないので、注文の知らせのあとに見る
+    const a = newAlerts[0];
+    out.title = 'あと' + a.min + '分で' + (a.kind === 'exp' ? '期限切れ' : '受取');
+    out.body = a.kind === 'exp'
+      ? a.store + ' ' + a.at + '\n' + a.names.join('、')
+      : a.store + '　' + a.at + 'に受け取る';
+    if (newAlerts.length > 1) out.body += '\nほか' + (newAlerts.length - 1) + '件';
+    out.tag = a.kind === 'exp' ? 'exp' : 'recv';
     return out;
   }
   // 差分が無いとき（ほかの端末が先に取得したなど）も、通知は必ず出す決まりになっている

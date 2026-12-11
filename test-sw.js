@@ -127,6 +127,33 @@ const ok = (name, cond, extra) => {
   n = await m.build();
   ok('新しい注文が配膳完了より先', n.title === '301番テーブル 1番シート', n.title);
 
+  // 賞味期限の30分前
+  const EXPA = { kind: 'exp', key: 'e|2026-12-11|カスカード|17:00|2026-12-11 23:00', store: 'カスカード', at: '23:00', min: 28, names: ['からあげ', 'サンド'] };
+  const RECVA = { kind: 'recv', key: 'r|2026-12-11|ごりちゃん|19:00', store: 'ごりちゃん', at: '19:00', min: 25, names: [] };
+
+  m = load({ sess: SESS }, { orders: [], alerts: [EXPA] });
+  n = await m.build();
+  ok('あと何分かが出る', n.title === 'あと28分で期限切れ', n.title);
+  ok('店舗と品目が出る', n.body === 'カスカード 23:00\nからあげ、サンド', JSON.stringify(n.body));
+  ok('知らせを覚える', m.store().seen['a:' + EXPA.key] === '1');
+
+  m = load({ sess: SESS, seen: { ['a:' + EXPA.key]: '1' } }, { orders: [], alerts: [EXPA] });
+  n = await m.build();
+  ok('同じ知らせで鳴らし直さない', n.title !== 'あと28分で期限切れ', n.title + '／' + n.body);
+
+  m = load({ sess: SESS }, { orders: [], alerts: [RECVA] });
+  n = await m.build();
+  ok('受取の知らせ', n.title === 'あと25分で受取' && n.body === 'ごりちゃん　19:00に受け取る', n.title + '／' + n.body);
+
+  m = load({ sess: SESS }, { orders: [], alerts: [RECVA, EXPA] });
+  n = await m.build();
+  ok('2件あればほか1件と出る', /ほか1件/.test(n.body), n.body);
+
+  m = load({ sess: SESS }, { orders: [o('OD9', 1, '301', '1', 'サンド', 1, '受付')], alerts: [EXPA] });
+  n = await m.build();
+  ok('注文のほうが先', n.title === '301番テーブル 1番シート', n.title);
+  ok('出さなかった知らせも覚える', m.store().seen['a:' + EXPA.key] === '1');
+
   // ログインしていない端末
   m = load({}, { orders: [] });
   n = await m.build();
