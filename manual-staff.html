@@ -152,6 +152,7 @@ h2 .no{background:var(--fg)}
     <li><a href="#expiry">期限が近い</a></li>
     <li><a href="#order">注文が入った</a></li>
     <li><a href="#area">担当の卓だけ</a></li>
+    <li><a href="#push">画面を閉じていても気づく</a></li>
     <li><a href="#drink">ドリンクが切れた</a></li>
     <li><a href="#offline">電波が悪い</a></li>
     <li><a href="#end">1日が終わった</a></li>
@@ -302,7 +303,43 @@ h2 .no{background:var(--fg)}
   <li><strong>10分ほったらかしの注文は、担当外でも鳴る。</strong>その階の人が気づいていないかもしれないので、見に行くか社員に言う。</li>
 </ul>
 
-<h2 id="drink"><span class="no">8</span>ドリンクが切れたときは</h2>
+<h2 id="push"><span class="no">8</span>画面を閉じていても気づきたいときは</h2>
+<p>いつもの画面を開いていれば音は鳴る。でも<strong>ほかのアプリを見ていたり、画面を消していると鳴らない。</strong>一度だけ設定しておくと、<strong>画面を閉じていてもスマホが鳴る</strong>ようになる。</p>
+
+<ol class="steps">
+  <li><b>iPhoneは先に「ホーム画面に追加」</b><br>Safariの下にある<strong>共有ボタン（四角から矢印）</strong>を押して「ホーム画面に追加」。出てきたアイコンから開き直す。<strong>これをしないと次に進めない。</strong>Androidはそのままでいい。</li>
+  <li><b>「注文」タブを開く</b><br>いちばん上に「この端末への通知」がある。</li>
+  <li><b>「通知を受け取る」を押す</b><br>スマホが「通知を送信してもよろしいですか？」と聞いてくるので<strong>「許可」</strong>。</li>
+  <li><b>「受け取ります」に変われば終わり</b></li>
+</ol>
+
+<figure class="shot">
+  <img src="assets/manual/push.jpg" alt="「この端末への通知」の欄。画面を閉じていても、新しい注文でこの端末が鳴るようになります、と書かれ、青い「通知を受け取る」ボタンがある" loading="lazy">
+  <figcaption>「注文」タブのいちばん上。押すのは一度だけ。</figcaption>
+</figure>
+
+<figure class="shot">
+  <img src="assets/manual/push-on.jpg" alt="設定が終わった状態。受け取りますと書かれ、灰色の「通知を止める」ボタンに変わっている" loading="lazy">
+  <figcaption>こうなれば終わり。やめたいときは「通知を止める」。</figcaption>
+</figure>
+
+<div class="note ok">
+  <b>Apple Watchにも出る</b>
+  <p style="margin:6px 0 0">iPhoneに通知が出れば、<strong>Apple Watchにも自動で出る</strong>。Watch側の設定は要らない。</p>
+</div>
+
+<div class="note warn">
+  <b>通知には卓番が出ない</b>
+  <p style="margin:6px 0 0">「新しい注文があります」としか出ない。<strong>どの卓かは画面を開いて見る。</strong></p>
+</div>
+
+<ul>
+  <li><strong>自分のスマホだけの設定。</strong>ほかの人の端末には影響しないので、担当する人がそれぞれ押す。</li>
+  <li>一度押せば<strong>次のイベントでも残る。</strong></li>
+  <li>やめたいときは「通知を止める」。いつでも戻せる。</li>
+</ul>
+
+<h2 id="drink"><span class="no">9</span>ドリンクが切れたときは</h2>
 <p>「注文」タブの上のほうにドリンクのボタンが並んでいる。</p>
 <ol class="steps">
   <li><b>切れたドリンクのボタンを押す</b><br>確認が出るので「OK」。</li>
@@ -320,7 +357,7 @@ h2 .no{background:var(--fg)}
   <p style="margin:6px 0 0">間違えて押しても、もう一度押せばすぐ戻る。<strong>その日のそのイベントだけ</strong>で、翌日には戻っている。</p>
 </div>
 
-<h2 id="offline"><span class="no">9</span>電波が悪いときは</h2>
+<h2 id="offline"><span class="no">10</span>電波が悪いときは</h2>
 <p><strong>そのまま押していい。</strong>押した内容は端末に残り、電波が戻ったときに自動で送られる。</p>
 <ul>
   <li>「通信できないため端末に保存しました」と出たら、それで<strong>ちゃんと記録されている</strong>。</li>
@@ -333,7 +370,7 @@ h2 .no{background:var(--fg)}
   <p style="margin:6px 0 0">反応が無くても<strong>連打しない</strong>。二重に記録されないようになっているが、待つのがいちばん早い。</p>
 </div>
 
-<h2 id="end"><span class="no">10</span>1日が終わったときは</h2>
+<h2 id="end"><span class="no">11</span>1日が終わったときは</h2>
 <ol class="steps">
   <li><b>赤い帯が残っていないか見る</b><br>残っていたら数を入れる。</li>
   <li><b>「注文」タブに残っていないか見る</b><br>残っていたら「完了」か「取消」にする。</li>
@@ -346,7 +383,7 @@ h2 .no{background:var(--fg)}
   <p style="margin:6px 0 0">そのまま閉じていい。次に開いたときも同じイベントのまま使える。</p>
 </div>
 
-<h2 id="faq"><span class="no">11</span>困ったときは</h2>
+<h2 id="faq"><span class="no">12</span>困ったときは</h2>
 
 <div class="faqgroup">画面のこと</div>
 
