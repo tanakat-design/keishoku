@@ -43,6 +43,7 @@ const TIME_COLS = {
 };
 /* 注文の設定（必要なら変える） */
 const ORD = {
+  CLOSED_MIN: 10,        // 終わった明細を通知のために返す時間（分）
   MAX_QTY: 5,        // 1注文の合計個数
   MAX_KINDS: 5,      // 1注文の品目の種類
   SEAT_SEC: 60,      // 同じ卓×席の間隔（秒）
@@ -181,7 +182,29 @@ function getDayState(tid, pin, date) {
   st.tableFloors = {};
   tbs.forEach(function (x) { if (x.floor) st.tableFloors[x.table] = x.floor; });
   st.drinks = drinkList_(str_(tid), date);   // 品切れボタンを出すため、スタッフ画面にも渡す
+  st.closed = closedOrders_(tid, date);      // 直前に終わった明細。端末への通知が「配膳完了」を出すのに使う
   return st;
+}
+
+/**
+ * 直前（ORD.CLOSED_MIN 分以内）に完了・取消になった明細。
+ * 完了すると openOrders_ から消えるので、消えただけでは完了か取消か分からない。
+ * 通知で「配膳完了」と出すために、終わったものを短い間だけ返す。
+ */
+function closedOrders_(tid, date) {
+  const lim = Date.now() - ORD.CLOSED_MIN * 60000;
+  const out = [];
+  orderRows_().forEach(function (r) {
+    if (str_(r[2]) !== tid || ds_(r[4]) !== date) return;
+    const s = str_(r[10]);
+    if (s !== '完了' && s !== '取消') return;
+    const at = r[18] instanceof Date ? r[18].getTime() : 0;
+    if (!at || at < lim) return;
+    const o = rowToOrder_(r);
+    o.state = s;
+    out.push(o);
+  });
+  return out.slice(-ORD.LIST_MAX);
 }
 
 /**
@@ -810,9 +833,10 @@ function setOrder(tid, pin, id, no, state, staff, device, reason) {
     if (!done && already) return { id: id, orders: openOrders_(tid, odate || bizDate_()) }; // 再送。何も変えずに成功を返す
     if (!done) throw new Error('変更できる注文がありません');
     if (state === '配達中') notifyPush_('担当', staff + 'が届けに行きます。');
-    return { id: id, orders: openOrders_(tid, odate || bizDate_()), pushed: done > 0 && state === '配達中' };
+    return { id: id, orders: openOrders_(tid, odate || bizDate_()), pushed: done > 0 && (state === '配達中' || state === '完了') };
   });
-  // 「届けに行く」を押したら、ほかの端末にも知らせる（二重に走るのを防ぐ）。
+  // 「届けに行く」「完了」を押したら、ほかの端末にも知らせる。
+  // 二重に走るのを防ぎ、配り終わったことを全員が分かるようにするため。
   // ロックの外で送る。失敗しても操作は成立させる
   if (res.pushed) webPush_(tid);
   return res;

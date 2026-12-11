@@ -102,6 +102,31 @@ const ok = (name, cond, extra) => {
   ok('新しい注文を先に出す', n.title === '301番テーブル 1番シート', n.title);
   ok('配達中も覚えている', m.store().seen['OD1#1'] === '配達中');
 
+  // 配り終わった
+  m = load({ sess: SESS, seen: { 'OD1#1': '配達中' } }, { orders: [], closed: [Object.assign(o('OD1', 1, '103', '4', 'コーラ', 1, '完了', '佐藤'))] });
+  n = await m.build();
+  ok('配膳完了と出る', n.title === '配膳完了', n.title);
+  ok('届け先と品目が出る', n.body === '103番テーブル 4番シート　コーラ', n.body);
+  ok('完了も覚える', m.store().seen['OD1#1'] === '完了');
+
+  // 同じ完了をもう一度拾っても鳴らし直さない
+  m = load({ sess: SESS, seen: { 'OD1#1': '完了' } }, { orders: [], closed: [o('OD1', 1, '103', '4', 'コーラ', 1, '完了', '佐藤')] });
+  n = await m.build();
+  ok('完了は一度だけ', n.title !== '配膳完了', n.title + '／' + n.body);
+
+  // 取消は配膳完了にしない
+  m = load({ sess: SESS, seen: { 'OD1#1': '受付' } }, { orders: [], closed: [o('OD1', 1, '103', '4', 'コーラ', 1, '取消', '佐藤')] });
+  n = await m.build();
+  ok('取消は配膳完了にしない', n.title !== '配膳完了', n.title + '／' + n.body);
+
+  // 新しい注文のほうが優先
+  m = load({ sess: SESS, seen: {} }, {
+    orders: [o('OD9', 1, '301', '1', 'サンド', 1, '受付')],
+    closed: [o('OD1', 1, '103', '4', 'コーラ', 1, '完了', '佐藤')],
+  });
+  n = await m.build();
+  ok('新しい注文が配膳完了より先', n.title === '301番テーブル 1番シート', n.title);
+
   // ログインしていない端末
   m = load({}, { orders: [] });
   n = await m.build();

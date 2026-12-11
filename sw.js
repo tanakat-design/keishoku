@@ -69,14 +69,22 @@ async function build() {
 
   const d = await api('getDayState', [s.tid, s.pin, s.date]);
   const orders = d.orders || [];
+  // 完了・取消になった明細は orders から消えるので、消えただけでは見分けがつかない。
+  // サーバーが直前に終わったぶんだけ closed で返してくれる
+  const closed = d.closed || [];
   const seen = (await idbGet('seen')) || {};
   const next = {};
-  const fresh = [], taken = [];
+  const fresh = [], taken = [], done = [];
   orders.forEach(o => {
     const k = o.id + '#' + o.no;
     next[k] = o.state;
     if (o.state === '受付' && seen[k] !== '受付') fresh.push(o);
     else if (o.state === '配達中' && seen[k] !== '配達中') taken.push(o);
+  });
+  closed.forEach(o => {
+    const k = o.id + '#' + o.no;
+    next[k] = o.state;
+    if (o.state === '完了' && seen[k] !== '完了') done.push(o);
   });
   await idbSet('seen', next);
 
@@ -104,6 +112,18 @@ async function build() {
       ? tb.map(t => t + '番テーブル').join('、')
       : o.table + '番テーブル ' + o.seat + '番シート　' + itemText(taken);
     out.tag = 'take';
+    return out;
+  }
+  if (done.length) {
+    // 配り終わったことを全員に知らせる
+    const o = done[0];
+    const tb = [];
+    done.forEach(x => { if (tb.indexOf(x.table) < 0) tb.push(x.table); });
+    out.title = '配膳完了';
+    out.body = tb.length > 1
+      ? tb.map(t => t + '番テーブル').join('、')
+      : o.table + '番テーブル ' + o.seat + '番シート　' + itemText(done);
+    out.tag = 'done';
     return out;
   }
   // 差分が無いとき（ほかの端末が先に取得したなど）も、通知は必ず出す決まりになっている
