@@ -337,9 +337,12 @@ async function login(tid, pin, staff) {
   S.session = { tid, pin, staff, name: r.name, days: r.days };
   S.today = r.today;
   S.date = r.days.includes(r.today) ? r.today : (r.days.find(d => d >= r.today) || r.days[r.days.length - 1] || null);
-  S.tab = 'record'; S.sel = new Set(); S.draft = {};
+  // 通知から開いたときは注文タブを出す。届け先と中身をすぐ確かめられるようにするため
+  S.tab = /[?&]tab=order\b/.test(location.search) ? 'order' : 'record';
+  S.sel = new Set(); S.draft = {};
   S.day = S.date ? LS.get(dayKey(tid, S.date), null) : null;
   LS.set('kSession', { tid, pin, staff }); LS.set('kStaffName', staff);
+  saveSess();
   LS.set('kSessInfo', { name: r.name, days: r.days, date: S.date });
   S.view = 'main';
   await loadDay();
@@ -354,6 +357,7 @@ async function loadDay(quiet) {
     const r = await call('getDayState', s.tid, s.pin, date);
     if (date !== S.date) return; // 読み込み中に日付が切り替わった
     S.day = r; S.loadedAt = new Date(); LS.set(dayKey(s.tid, date), r);
+    saveSess();   // 日付を切り替えたら、通知が見に行く日付も合わせる
   } catch (e) {
     if (!quiet) toast(netMsg(e));
   } finally { S.loading = false; }
@@ -399,6 +403,7 @@ function logout() {
   if (!confirm(q ? `未送信のデータが${q}件あります。切り替えても自動送信は続きます。切り替えますか？` : 'イベント・入力者を切り替えますか？')) return;
   LS.del('kSession'); LS.del('kSessInfo');
   S.session = null; S.day = null;
+  idbPut('sess', null); idbPut('seen', null);   // 通知のためのPINも消す
   backToLogin();
 }
 
@@ -741,12 +746,52 @@ function ordCancel(id) {
  * 購読はサーバーに保存し、イベント×端末ごとに1行持つ。 */
 const PUSH = { sup: false, perm: 'default', on: false, busy: false, msg: '' };
 
+/* サービスワーカーと共有する保存庫。
+ * 通知が届いたとき、サービスワーカーはここの { tid, pin, date } を使って
+ * サーバーに注文を聞きに行き、卓・席・品目を通知に出す。
+ * localStorage はサービスワーカーから読めないので、IndexedDB に置いている。 */
+const IDB = { name: 'keishoku', store: 'kv' };
+function idbOpen() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(IDB.name, 1);
+    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains(IDB.store)) r.result.createObjectStore(IDB.store); };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function idbPut(k, v) {
+  try {
+    const db = await idbOpen();
+    await new Promise(res => {
+      const t = db.transaction(IDB.store, 'readwrite');
+      if (v === null) t.objectStore(IDB.store).delete(k); else t.objectStore(IDB.store).put(v, k);
+      t.oncomplete = t.onerror = t.onabort = () => res();
+    });
+  } catch (e) {}   // 保存庫が使えない端末でも、画面は普通に動かす
+}
+/** いまのログインと表示中の日付を保存庫に写す。通知の中身を作るのに使う */
+function saveSess() {
+  const s = S.session;
+  idbPut('sess', s && S.date ? { tid: s.tid, pin: s.pin, date: S.date, staff: s.staff } : null);
+}
+
+
 /** サービスワーカーを登録する。失敗しても画面は普通に使える */
+/** 通知をタップしたとき、開いたままのタブを注文タブに切り替える */
+function pushOpenOrder() {
+  if (S.view !== 'main') return;
+  S.tab = 'order';
+  render();
+  const el = document.querySelector('.tabs');
+  if (el) el.scrollIntoView({ block: 'start' });
+}
+
 async function pushInit() {
   PUSH.sup = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   if (!PUSH.sup) return;
   PUSH.perm = Notification.permission;
   try {
+    navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'open-order') pushOpenOrder(); });
     const reg = await navigator.serviceWorker.register('sw.js');
     const sub = await reg.pushManager.getSubscription();
     PUSH.on = !!sub;

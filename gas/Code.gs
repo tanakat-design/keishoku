@@ -780,7 +780,7 @@ function setOrder(tid, pin, id, no, state, staff, device, reason) {
   if (['配達中', '完了', '取消'].indexOf(state) < 0) throw new Error('状態が正しくありません');
   if (!staff) throw new Error('名前がありません');
   const n = Number(no) || 0;
-  return withLock_(function () {
+  const res = withLock_(function () {
     const sh = sheet_(SH.ORDER);
     const all = orderRows_();
     const now = new Date();
@@ -810,8 +810,12 @@ function setOrder(tid, pin, id, no, state, staff, device, reason) {
     if (!done && already) return { id: id, orders: openOrders_(tid, odate || bizDate_()) }; // 再送。何も変えずに成功を返す
     if (!done) throw new Error('変更できる注文がありません');
     if (state === '配達中') notifyPush_('担当', staff + 'が届けに行きます。');
-    return { id: id, orders: openOrders_(tid, odate || bizDate_()) };
+    return { id: id, orders: openOrders_(tid, odate || bizDate_()), pushed: done > 0 && state === '配達中' };
   });
+  // 「届けに行く」を押したら、ほかの端末にも知らせる（二重に走るのを防ぐ）。
+  // ロックの外で送る。失敗しても操作は成立させる
+  if (res.pushed) webPush_(tid);
+  return res;
 }
 
 /* ---------- 卓の管理（管理画面） ---------- */

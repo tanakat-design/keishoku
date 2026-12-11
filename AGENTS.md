@@ -14,9 +14,10 @@
   - **2枚とも図（SVG）は使わない。実画面の写しで説明する。**CSSは `manual-admin.html` の2つ目の `<style>` が正で、`manual-staff.html` はそこから取って組み立ててある（見た目が必ず揃う）。配色は画面と同じ意味に揃える（黄＝予告・赤＝期限切れ・緑＝済んだ）。
   - `assets/manual/*.jpg` は**実際の画面の写し**。アルバイト用が login / tabs / recv / record / expiry / order / area / push / push-on / drinkout の10枚（push・push-on は端末への通知の札。カードの部分だけ切り出してある）（order はドリンクとフロアを入れて撮り直した）、管理者用が `adm-` 付きの18枚（login / pin / list / edit / csv / save / group / pay / tables / preview / drinks / stop / order / qr / player / pop / popitem / popview。`adm-tables` は今は使っていない——「確認」の結果まで入った `adm-preview` に差し替えた）。`adm-popview` は実際にモニターに映るPOP、`adm-player` はプレイヤーの注文画面。本番のデータではなく、**ローカルで `window.fetch` を差し替えて作ったテスト用のデータ**を流して 390px 幅で撮った。公開ページなので実在の店舗名・金額・PINは写さない。画面を変えたら撮り直す。手順は `.claude/launch.json` の `keishoku` を起動し、`index.html` を開いて `S.session` / `S.day`（管理画面なら `S.admin` / `S.form` / `S.ord` / `S.pop`）を直接作ってから `render()` する。**`window.fetch` を潰すのは、読み込み中の処理が終わるのを待ってから**。先に状態を作っても、あとから届いた本番のイベント一覧が上書きして、実在のイベント名が写り込む。またブラウザの DPR が安定しないので、撮った blob が等倍になることがある（`scale: 1` で撮ること。`scale` を下げると保存される画像も縮む）。
   - Artifact（claude.ai/artifact/MvDkC7HgsYE4c8Y2ihi5Nt）も同じ内容に保つ。**2枚を1つのArtifactにまとめてある**（`manual-staff.html` がページ本体、`manual-admin.html` は `files` で同梱。ページ本体の複製も `files` に入れて相対リンクを通している）。別々に publish するとページ間のリンクが切れる。
-- `manifest.webmanifest` / `sw.js` / `assets/icon-192.png`・`icon-512.png`・`icon-maskable.png`：**PWA**（ホーム画面に追加して、画面を閉じていても通知を受け取るため）。`sw.js` は**通知だけ**でページのキャッシュはしない——`index.html` は1ファイルで頻繁に差し替えるので、古いものを配ると「直したはずの画面が直らない」が起きるためである。アイコンは Pillow で作った青地に「軽」の字
+- `manifest.webmanifest` / `sw.js`（**API_URL を持つ4つ目のファイル。**貼り替えるときは index / pop / order と一緒に直す） / `assets/icon-192.png`・`icon-512.png`・`icon-maskable.png`：**PWA**（ホーム画面に追加して、画面を閉じていても通知を受け取るため）。`sw.js` は**通知だけ**でページのキャッシュはしない——`index.html` は1ファイルで頻繁に差し替えるので、古いものを配ると「直したはずの画面が直らない」が起きるためである。アイコンは Pillow で作った青地に「軽」の字
 - `test.html`：POPの表示テスト（SPADIE / JOPT / 標準のリンク集。見本データで開く）
 - `gas/test-order.js`：GASのグローバルをスタブして注文ロジックを Node で検証する（`node gas/test-order.js gas/Code.gs`）
+- `test-sw.js`：`sw.js` が通知の文面を作るところを Node で検証する（`node test-sw.js`）。差分の見分けを間違えると、注文のたびに「誰かが対応中」と出たり、逆に何も出なくなったりする
 - `gas/test-push.js`：Webプッシュの署名（VAPID / ES256）を Node で検証する（`node gas/test-push.js gas/Code.gs`）。自前で書いた P-256 の署名が**本当に検証を通るか**を Node の crypto で突き合わせる。ここが通らないと本番ではプッシュサービスに401で弾かれるだけで原因が分からない
 - `gas/check-live.js`：本番に入っているイベントの設定を外から点検する（`node gas/check-live.js <イベントID>`。引数なしでイベント一覧）。PIN不要・読み取りだけなので何度流しても本番は変わらない
 - `ORDER.md`：卓上注文と通知の設計 ／ `SETUP-ORDER.md`：反映手順。**0章がイベントごとにやること**（卓の入れ直し・受付開始・QR）で、1章以降は初回のみ（実施済み）
@@ -70,7 +71,11 @@
 - **端末への通知（Webプッシュ）**
   - `getPushKey()`：PIN不要。購読に使うVAPIDの公開鍵（秘密ではない）。鍵が無ければその場で作る
   - `savePush(tid, pin, staff, endpoint, p256dh, auth)` / `deletePush(tid, pin, endpoint)`：スタッフPIN。端末（エンドポイント）ごとに1行
-  - **本文は付けない**（payload なし）。本文を付けるには受信者ごとの鍵で暗号化する必要があり、GASにその機能が無いため。`sw.js` が「新しい注文があります」とだけ出す
+  - **プッシュ自体は本文を持たない**（payload なし。暗号化が要るのにGASにその機能が無いため）。代わりに**`sw.js` が届いた時点でサーバーに聞きに行き**、卓・席・品目を自分で組み立てる。画面が IndexedDB（`keishoku` / `kv`）に置いた `sess`（`{tid, pin, date}`）を使う。localStorage はサービスワーカーから読めないためである。ログアウトで消す
+  - 前回見た状態（`seen`）との差分で出し分ける。**受付が増えた→「103番テーブル 4番シート／コーラ、からあげ×2」、配達中に変わった→「103番テーブルは佐藤さんが対応中」**（`tag` も分けてある）。差分が無ければ未対応の件数だけ出す。聞きに行けないときは「新しい注文があります」に落とす
+  - `setOrder` で**配達中になったときも全端末に飛ばす**。誰が向かったかを知らせて、二重に走るのを防ぐため
+  - 通知をタップすると `./index.html?tab=order` で開く。すでに開いているタブには `postMessage` で合図して注文タブに切り替える（`pushOpenOrder`）。開いた先がいつもの在庫切れタブだと、届け先が確かめられないためである
+  - 通知音は**端末の標準の通知音**。Webプッシュでは音を指定できない（iOSは特に）。鈴の音が鳴るのは画面を開いているときだけ
   - 送信には VAPID の署名（ES256）が要る。Apps Script に ECDSA が無いので、**P-256 の計算を BigInt で自前に持っている**（`p256Sign_` / `ecMul_` ほか）。鍵はスクリプト プロパティの `VAPID_KEY`（秘密）・`VAPID_PUB`（公開）・`VAPID_SUB`（連絡先。未設定なら画面のURL）。**鍵を作り直すと登録済みの端末は全部登録し直しになる**
   - `webPush_(tid)` が `UrlFetchApp.fetchAll` でまとめて投げる（端末が増えても待ち時間が増えない）。404・410 が返った端末は行を消す
   - **`placeOrder` はロックを抜けたあと、その場で `webPush_` を呼ぶ。**「通知待ち」を通すと1分おきの `sendPending()` 待ちで最大1分遅れるためである。再送（`dup0`）のときは通らないので2重に鳴らない。失敗しても注文は成立させる（例外を外に出さない）
@@ -236,7 +241,7 @@
 - まず該当箇所のコードを読み、影響範囲を短く説明してから修正する。
 - 修正後のコードは、差分か、置き換えるファイル全体で示す。
 - 可能なら、Node等で関数単体のテスト（例：importKeishoku にテストCSVを入れて結果を表示する）を行う。
-- GAS を変えたら `node gas/test-order.js gas/Code.gs` と `node gas/test-push.js gas/Code.gs` を流す。GASのグローバルをスタブして注文まわりを106件検証する。GASを動かさずに壊れに気づける。
+- GAS を変えたら `node gas/test-order.js gas/Code.gs` と `node gas/test-push.js gas/Code.gs` を流す。`sw.js` を変えたら `node test-sw.js` も流す。GASのグローバルをスタブして注文まわりを106件検証する。GASを動かさずに壊れに気づける。
 - イベントの設定（開催日・品目・受取・賞味期限）を変えたら `node gas/check-live.js <イベントID>` を流す。本番の `getPopState` を読んで、日付の取り違え・受取時間や店舗の空欄・賞味期限が受取時刻より前・写真やドリチケの未設定を拾う。要確認があれば終了コード1で終わる。API_URL は `index.html` から読むので書き写さない。
 - 本番のGASが手元と同じか確かめるときは、GASエディタで全選択してコピーし、`gas/Code.gs` と diff する。デプロイ済みの版は「デプロイを管理」で日時を見る。
 - 画面を変えたら、ローカルで確かめる。`.claude/launch.json` の `keishoku`（`python -m http.server 8765`）を起動し、`window.fetch` を差し替えてAPIを模すと、GASに触らずに画面を動かせる。
