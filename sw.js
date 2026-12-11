@@ -97,8 +97,12 @@ async function build() {
   if (taken.length) {
     // 「届けに行く」を押した人を全員に知らせる。二重に走らないようにするため
     const o = taken[0];
-    out.title = o.table + '番テーブルは' + (o.by || '担当者') + 'さんが対応中';
-    out.body = (taken.length > 1 ? taken.length + '件が配達中です。' : o.seat + '番シート　' + itemText([o])) + '\n重複して行かないよう、画面で確かめてください。';
+    const tb = [];
+    taken.forEach(x => { if (tb.indexOf(x.table) < 0) tb.push(x.table); });
+    out.title = (o.by || '担当者') + 'が届けに行きます';
+    out.body = tb.length > 1
+      ? tb.map(t => t + '番テーブル').join('、')
+      : o.table + '番テーブル ' + o.seat + '番シート　' + itemText(taken);
     out.tag = 'take';
     return out;
   }
