@@ -1567,6 +1567,9 @@ function adminDeleteTournament(pin, tid, name) {
  */
 const VAPID_DEF_SUB = 'https://tanakat-design.github.io/keishoku/';
 
+// Apps Script のパーサーは BigInt の 0n のような書き方を受け付けない（構文エラーになる）。
+// そのため、使う数は BigInt() で作ってここに置いてある。
+const N0 = BigInt(0), N1 = BigInt(1), N2 = BigInt(2), N255 = BigInt(255), N3 = BigInt(3), N8 = BigInt(8), NM3 = BigInt(-3);
 /* --- P-256（prime256v1）の計算。署名に必要な分だけ --- */
 const EC = {
   p: BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff'),
@@ -1574,47 +1577,47 @@ const EC = {
   gx: BigInt('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'),
   gy: BigInt('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5'),
 };
-function ecMod_(a, m) { const r = a % m; return r < 0n ? r + m : r; }
-function ecPow_(b, e, m) { let r = 1n; b = ecMod_(b, m); while (e > 0n) { if (e & 1n) r = r * b % m; b = b * b % m; e >>= 1n; } return r; }
-function ecInv_(a, m) { return ecPow_(a, m - 2n, m); }
+function ecMod_(a, m) { const r = a % m; return r < N0 ? r + m : r; }
+function ecPow_(b, e, m) { let r = N1; b = ecMod_(b, m); while (e > N0) { if (e & N1) r = r * b % m; b = b * b % m; e >>= N1; } return r; }
+function ecInv_(a, m) { return ecPow_(a, m - N2, m); }
 /** ヤコビ座標での2倍。アフィンでやると毎回逆元が要って遅い */
 function ecDbl_(P) {
   const p = EC.p, [X, Y, Z] = P;
-  if (Y === 0n) return [0n, 0n, 0n];
+  if (Y === N0) return [N0, N0, N0];
   const A = X * X % p, B = Y * Y % p, C = B * B % p, ZZ = Z * Z % p;
-  const S = 2n * ((X + B) * (X + B) % p - A - C) % p;
-  const M = (3n * A + ecMod_(-3n, p) * (ZZ * ZZ % p)) % p;
-  const X3 = ecMod_(M * M - 2n * S, p);
-  return [X3, ecMod_(M * (S - X3) - 8n * C, p), ecMod_(2n * Y * Z, p)];
+  const S = N2 * ((X + B) * (X + B) % p - A - C) % p;
+  const M = (N3 * A + ecMod_(NM3, p) * (ZZ * ZZ % p)) % p;
+  const X3 = ecMod_(M * M - N2 * S, p);
+  return [X3, ecMod_(M * (S - X3) - N8 * C, p), ecMod_(N2 * Y * Z, p)];
 }
 function ecAdd_(P, Q) {
   const p = EC.p;
-  if (P[2] === 0n) return Q;
-  if (Q[2] === 0n) return P;
+  if (P[2] === N0) return Q;
+  if (Q[2] === N0) return P;
   const Z1 = P[2] * P[2] % p, Z2 = Q[2] * Q[2] % p;
   const U1 = P[0] * Z2 % p, U2 = Q[0] * Z1 % p;
   const S1 = P[1] * Z2 % p * Q[2] % p, S2 = Q[1] * Z1 % p * P[2] % p;
   const H = ecMod_(U2 - U1, p), R = ecMod_(S2 - S1, p);
-  if (H === 0n) return R === 0n ? ecDbl_(P) : [0n, 0n, 0n];
+  if (H === N0) return R === N0 ? ecDbl_(P) : [N0, N0, N0];
   const H2 = H * H % p, H3 = H2 * H % p, U1H2 = U1 * H2 % p;
-  const X3 = ecMod_(R * R - H3 - 2n * U1H2, p);
+  const X3 = ecMod_(R * R - H3 - N2 * U1H2, p);
   return [X3, ecMod_(R * (U1H2 - X3) - S1 * H3, p), ecMod_(P[2] * Q[2] % p * H, p)];
 }
 function ecMul_(k, P) {
-  let R = [0n, 0n, 0n], Q = P;
-  while (k > 0n) { if (k & 1n) R = ecAdd_(R, Q); Q = ecDbl_(Q); k >>= 1n; }
+  let R = [N0, N0, N0], Q = P;
+  while (k > N0) { if (k & N1) R = ecAdd_(R, Q); Q = ecDbl_(Q); k >>= N1; }
   return R;
 }
 /** ヤコビ座標をアフィンに戻す */
 function ecAff_(P) {
-  if (P[2] === 0n) return [0n, 0n];
+  if (P[2] === N0) return [N0, N0];
   const p = EC.p, zi = ecInv_(P[2], p), z2 = zi * zi % p;
   return [P[0] * z2 % p, P[1] * z2 % p * zi % p];
 }
 
 /* --- バイト列と数の行き来。GAS のバイトは符号つき（-128〜127）なので揃える --- */
-function b2n_(bytes) { let n = 0n; for (let i = 0; i < bytes.length; i++) n = (n << 8n) | BigInt(bytes[i] & 255); return n; }
-function n2b_(n, len) { const out = []; for (let i = len - 1; i >= 0; i--) { out[i] = Number(n & 255n); n >>= 8n; } return out; }
+function b2n_(bytes) { let n = N0; for (let i = 0; i < bytes.length; i++) n = (n << N8) | BigInt(bytes[i] & 255); return n; }
+function n2b_(n, len) { const out = []; for (let i = len - 1; i >= 0; i--) { out[i] = Number(n & N255); n >>= N8; } return out; }
 function b64u_(bytes) { return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, ''); }
 function unb64u_(s) { return Utilities.base64DecodeWebSafe(s + '='.repeat((4 - s.length % 4) % 4)); }
 function sha256_(bytes) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes); }
@@ -1630,12 +1633,12 @@ function rand32_() {
 function p256Sign_(msgBytes, d) {
   const n = EC.n, z = ecMod_(b2n_(sha256_(msgBytes)), n);
   for (let i = 0; i < 8; i++) {
-    const k = ecMod_(rand32_(), n - 1n) + 1n;
-    const R = ecAff_(ecMul_(k, [EC.gx, EC.gy, 1n]));
+    const k = ecMod_(rand32_(), n - N1) + N1;
+    const R = ecAff_(ecMul_(k, [EC.gx, EC.gy, N1]));
     const r = ecMod_(R[0], n);
-    if (r === 0n) continue;
+    if (r === N0) continue;
     const s = ecMod_(ecInv_(k, n) * (z + r * d), n);
-    if (s === 0n) continue;
+    if (s === N0) continue;
     return n2b_(r, 32).concat(n2b_(s, 32));
   }
   throw new Error('署名を作れませんでした');
@@ -1646,8 +1649,8 @@ function vapidKeys_() {
   const p = PropertiesService.getScriptProperties();
   let d = str_(p.getProperty('VAPID_KEY')), pub = str_(p.getProperty('VAPID_PUB'));
   if (!d || !pub) {
-    const k = ecMod_(rand32_(), EC.n - 1n) + 1n;
-    const Q = ecAff_(ecMul_(k, [EC.gx, EC.gy, 1n]));
+    const k = ecMod_(rand32_(), EC.n - N1) + N1;
+    const Q = ecAff_(ecMul_(k, [EC.gx, EC.gy, N1]));
     d = b64u_(n2b_(k, 32));
     pub = b64u_([4].concat(n2b_(Q[0], 32)).concat(n2b_(Q[1], 32)));
     p.setProperty('VAPID_KEY', d);
