@@ -1537,9 +1537,9 @@ function newPin_() { return String(Math.floor(100000 + Math.random() * 900000));
 function setupInfo() {
   const NAME = '設定メモ';
   const PAGES = 'https://tanakat-design.github.io/keishoku/';
-  const API = 'https://script.google.com/macros/s/AKfycbzCLMde4qTOdRf06XvaUvqnHq3iKx6n3T_NXuQj_73kWVgeTVVCr8uoy8agzA7cvcSlNw/exec';
-  const WEBAPP_ID = '18bldE18xsyoErj76LxhIf60b5j7__kzLQ7pO2_AS4N_swxRCe5uY5pNQ';
-  const BOUND_ID = '1A-MfICMYBVBkASQjoxnacHcVh7cgsppcQ8WyPD1-8Ut1eKUPj2JH47oy';
+  const API = 'https://script.google.com/macros/s/AKfycbyNSToSwLpP5j7c7tKeodstH8HOKnoYVNU1yrSahRfq0ZXxj8ZIL89zffPjkaPmm7oO/exec';
+  const WEBAPP_ID = '1SkIJDXTsPiVu7IGqokMx-CVh87mcMyiS6507DqKWwaI0ynpr4BMFBZrc';
+  const BOUND_ID = '（東京には無い。Webアプリだけで動く）';
   const p = PropertiesService.getScriptProperties();
   const or = function (v, alt) { return str_(v) || alt; };
   const rows = [
@@ -1550,7 +1550,7 @@ function setupInfo() {
     ['スタッフPIN', '「イベント」シートのC列', 'イベントごとに違う。アルバイトに伝えるのはこちら'],
     ['', '', ''],
     ['■ URL', '', ''],
-    ['アプリ（スタッフ・管理者）', PAGES + '?openExternalBrowser=1', '末尾の引数はLINE内ブラウザを避けるため'],
+    ['アプリ（スタッフ・管理者）', PAGES + 'tokyo/?openExternalBrowser=1', '末尾の引数はLINE内ブラウザを避けるため'],
     ['アルバイト用の手引き', PAGES + 'manual-staff.html', 'アルバイトに配るのはこれ'],
     ['管理者用の手引き', PAGES + 'manual-admin.html', 'やりたいことから引く。全手順に画面の写し付き'],
     ['POPの表示テスト', PAGES + 'test.html', '見本データで開く。本番に触らない'],
@@ -1558,15 +1558,15 @@ function setupInfo() {
     ['', '', ''],
     ['■ しくみ', '', ''],
     ['API_URL', API, '画面がサーバーを叩く先。「新しいデプロイ」を使うとこれが変わって壊れる'],
-    ['Webアプリのスクリプト', 'JOPT 軽食在庫管理アプリ' + String.fromCharCode(10) + '' + WEBAPP_ID,
+    ['Webアプリのスクリプト', 'JOPT 軽食在庫管理アプリ（東京）' + String.fromCharCode(10) + '' + WEBAPP_ID,
       '貼り替えもデプロイもこちら。管理者PINもこちらのプロパティ'],
     ['シートに紐付くスクリプト', '無題のプロジェクト' + String.fromCharCode(10) + '' + BOUND_ID,
-      'このメニューはここから出ている。「管理者PINを表示」は別の番号を見せるので見ない'],
+      '東京は作っていない。シートのメニューも出ない'],
     ['通知の送り先', or(p.getProperty('NOTIFY_KIND'), '（未設定）'), 'discord / slack / line / mail'],
     ['', '', ''],
     ['■ このシートについて', '', ''],
     ['公開しない', 'PINが書いてある', '手引きは誰でも見られる公開ページなので、PINはこちらにだけ置く'],
-    ['更新の仕方', 'メニュー「軽食アプリ」→「設定メモを作る・更新」', 'PINを再発行したらもう一度実行する'],
+    ['更新の仕方', 'GASエディタで setupInfo() を実行する', 'PINを再発行したらもう一度実行する'],
     ['書き換えられる', '実行すると全部上書き', '自分で足したメモは消えるので、別のシートに書く'],
   ];
   return withLock_(function () {
