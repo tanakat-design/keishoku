@@ -21,6 +21,12 @@
 - `gas/test-push.js`：Webプッシュの署名（VAPID / ES256）を Node で検証する（`node gas/test-push.js gas/Code.gs`）。自前で書いた P-256 の署名が**本当に検証を通るか**を Node の crypto で突き合わせる。ここが通らないと本番ではプッシュサービスに401で弾かれるだけで原因が分からない
 - `gas/check-live.js`：本番に入っているイベントの設定を外から点検する（`node gas/check-live.js <イベントID>`。引数なしでイベント一覧）。PIN不要・読み取りだけなので何度流しても本番は変わらない
 - `ORDER.md`：卓上注文と通知の設計 ／ `SETUP-ORDER.md`：反映手順。**0章がイベントごとにやること**（卓の入れ直し・受付開始・QR）で、1章以降は初回のみ（実施済み）
+- **東京版**。大阪とは別のスプレッドシート・別のGASプロジェクト・別の公開URLで動く。画面のファイルは本体から生成する。
+  - `build-tokyo.sh`：生成するスクリプト。`tokyo.conf`（`TOKYO_API_URL` と `TOKYO_SHEET_ID`）を読み、`tokyo/` の index・pop・order・sw・manifest と `gas/Code.tokyo.gs` を作る。**本体（`index.html` ほか）を直したら必ず流し直す。`tokyo/` を手で編集しない**——次の生成で消える
+  - 差し替えるのは `API_URL`（4ファイル）・`SPREADSHEET_ID`（`gas/Code.gs` の先頭）・`assets/` の参照（`../assets/` にして画像は大阪と共用）・アプリ名の4つだけ。ロジックは本体と1行も違わない
+  - `tokyo/sw.js` の有効範囲は `/keishoku/tokyo/` なので、**ホーム画面のアプリもプッシュの購読も大阪とは完全に別**。片方を止めてももう片方は動く
+  - POP設定・ドリンクは全イベント共通だが**シートごと**なので、東京は空から始めてある（大阪からは引き継いでいない）
+  - 東京のGASは 2026-12-26 にバージョン2でデプロイ済み（実行＝自分・アクセス＝全員）。`setup()`・`setupTriggers()`・`setupInfo()` は実行済みで、トリガーは sendPending・notifyExpiry・pushAlerts の3つ。管理者PINは東京のスプレッドシートの「設定メモ」シートにある
 - `gas/test_osaka02.csv`：CSV取り込みのテスト用データ（旧形式）／`gas/test_bcol.csv`：A列が空で店名をB列に書く形式のテスト用データ（店名・住所・電話・金額は架空）
 
 # 1. アプリの目的
