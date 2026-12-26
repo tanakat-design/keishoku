@@ -26,7 +26,7 @@
   - 差し替えるのは `API_URL`（4ファイル）・`SPREADSHEET_ID`（`gas/Code.gs` の先頭）・`assets/` の参照（`../assets/` にして画像は大阪と共用）・アプリ名の4つだけ。ロジックは本体と1行も違わない
   - `tokyo/sw.js` の有効範囲は `/keishoku/tokyo/` なので、**ホーム画面のアプリもプッシュの購読も大阪とは完全に別**。片方を止めてももう片方は動く
   - POP設定・ドリンクは全イベント共通だが**シートごと**なので、東京は空から始めてある（大阪からは引き継いでいない）
-  - 東京のGASは 2026-12-26 にバージョン2でデプロイ済み（実行＝自分・アクセス＝全員）。`setup()`・`setupTriggers()`・`setupInfo()` は実行済みで、トリガーは sendPending・notifyExpiry・pushAlerts の3つ。管理者PINは東京のスプレッドシートの「設定メモ」シートにある
+  - 東京のGASは 2026-12-26 にバージョン3でデプロイ済み（実行＝自分・アクセス＝全員。手元の `gas/Code.tokyo.gs` と同じ `f0b081fc012f5851`）。`setup()`・`setupTriggers()`・`setupInfo()` は実行済みで、トリガーは sendPending・notifyExpiry・pushAlerts の3つ。管理者PINは東京のスプレッドシートの「設定メモ」シートにある
 - `gas/test_osaka02.csv`：CSV取り込みのテスト用データ（旧形式）／`gas/test_bcol.csv`：A列が空で店名をB列に書く形式のテスト用データ（店名・住所・電話・金額は架空）
 
 # 1. アプリの目的
