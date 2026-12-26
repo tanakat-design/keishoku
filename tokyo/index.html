@@ -1,0 +1,1859 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>軽食 在庫管理</title>
+<base target="_top">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#005aa0">
+<link rel="apple-touch-icon" href="../assets/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="軽食">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--line:#e2e5ea;--text:#1f2329;--sub:#6b7280;--accent:#1a73e8;--accent-weak:#e8f0fe;--danger:#d93025;--danger-weak:#fce8e6;--ok-weak:#e6f4ea;--warn-weak:#fef7e0;--muted:#eceff3}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;font-size:16px;-webkit-text-size-adjust:100%}
+.wrap{max-width:640px;margin:0 auto;padding:16px 16px 120px}
+h1{font-size:20px;margin:8px 0 16px}
+h2{font-size:16px;margin:20px 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:12px}
+label{display:block;font-size:13px;color:var(--sub);margin:12px 0 4px}
+label.check{display:flex;align-items:center;gap:8px;color:var(--text);font-size:15px;margin-top:16px}
+label.check input{width:20px;height:20px}
+input,select,textarea{width:100%;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--text);font-family:inherit}
+button{font-size:16px;border:none;border-radius:10px;padding:12px 16px;cursor:pointer;font-weight:600;font-family:inherit}
+.btn{background:var(--accent);color:#fff;width:100%}
+.btn-danger{background:var(--danger)}
+.btn:disabled{background:#c4c9d0}
+.btn-sub{background:var(--muted);color:var(--text)}
+.link{background:none;color:var(--accent);padding:8px 0;font-weight:500}
+.small{font-size:13px;color:var(--sub)}
+.header{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:12px 0 4px}
+.chip{flex:0 0 auto;background:#fff;border:1px solid var(--line);color:var(--text);padding:8px 14px;border-radius:20px;font-weight:500}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn-sub.del{color:var(--danger);border-color:#f3c3bf;background:#fdecea}
+.chip.out{background:#fdecea;border-color:var(--danger);color:var(--danger);font-weight:700}
+.chips.wrap{flex-wrap:wrap;overflow:visible}
+.tabs{display:flex;background:var(--muted);border-radius:10px;padding:4px;margin:12px 0}
+.tab{flex:1;background:none;color:var(--sub);padding:10px}
+.tab.on{background:#fff;color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.item{background:#fff;border:2px solid var(--line);border-radius:12px;padding:14px;text-align:left;min-height:88px;display:flex;flex-direction:column;justify-content:space-between;font-weight:600;color:var(--text);font-size:16px}
+.item .meta{font-size:12px;color:var(--sub);font-weight:500;margin-top:6px}
+.item.sel{border-color:var(--danger);background:var(--danger-weak)}
+.item.sel .meta{color:var(--danger)}
+.item.out{background:var(--muted);color:var(--sub);border-color:var(--muted)}
+.item.pending{border-style:dashed;border-color:#c4c9d0}
+.item .cancel{margin-top:8px;font-size:13px;padding:6px 8px;background:#fff;color:var(--danger);border:1px solid var(--line)}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+.bar .in{max-width:640px;margin:0 auto}
+.row{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:none}
+.row .nm{flex:1;font-weight:600}
+.row .nm .small{font-weight:400;margin-top:2px}
+.row input{width:96px;text-align:right}
+.notice{border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:12px;line-height:1.5}
+.notice.info{background:var(--accent-weak)}
+.notice.warn{background:var(--warn-weak)}
+.notice.ok{background:var(--ok-weak)}
+#toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);background:#1f2329;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:10;max-width:90%}
+#toast.show{opacity:1}
+/* 消えない通知の帯。音や振動が効かない端末でも、見れば分かるようにする */
+#alerts{position:fixed;left:0;right:0;top:0;z-index:20}
+#alerts .al{display:flex;align-items:flex-start;gap:10px;background:#b3261e;color:#fff;padding:12px 14px;font-size:15px;line-height:1.45;border-bottom:1px solid rgba(255,255,255,.3)}
+#alerts .al.ord{background:#1a73e8}
+/* 賞味期限の常時バナー。閉じるボタンを出さないので、対応するまで消えない */
+#alerts .al.soon{background:#f9ab00;color:#202124;font-weight:700}
+#alerts .al.over{background:#b3261e;color:#fff;font-weight:700;flex-direction:column;gap:8px}
+#alerts .al.over .fix{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%}
+/* 共通の label はグレー指定なので、色を上書きしないと赤地に埋もれる */
+#alerts .al.over .fix label{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.16);border-radius:8px;padding:4px 6px 4px 10px;font-size:14px;color:#fff;font-weight:700;margin:0}
+#alerts .al.over .fix input{width:72px;padding:7px 8px;border:0;border-radius:6px;font-size:15px;text-align:right;font-weight:700;color:#202124}
+#alerts .al.over .fix .go{background:#fff;color:#b3261e;font-weight:700;padding:9px 18px;border-radius:8px;font-size:15px}
+#alerts .al.over .fix .go[disabled]{opacity:.5}
+#alerts .al .tx{flex:1;cursor:pointer}
+#alerts .al button{background:rgba(255,255,255,.2);color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:14px;cursor:pointer;white-space:nowrap}
+/* バナーの本数で高さが変わるので、実測した値で本文を押し下げる */
+body.has-al .wrap{padding-top:var(--altop,64px)}
+.hidden{display:none!important}
+.irow{display:flex;gap:8px;margin-top:8px}
+.irow .iname{flex:1;min-width:0}
+.irow .istock{width:84px}
+.irow button{padding:8px 12px;flex:0 0 auto}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+/* ボタンは縮めずに折り返す。縮むと「複製して新規作成」が縦書きになる */
+.btns .btn-sub{flex:0 0 auto;white-space:nowrap}
+.btns button{flex:1}
+.popurl{display:flex;gap:6px;margin-top:4px}
+.popurl input{flex:1;min-width:0;font-size:13px;padding:8px}
+.popurl .btn-sub,.popctl .btn-sub{padding:8px 12px;font-size:14px;text-decoration:none;display:inline-flex;align-items:center;border-radius:8px;border:0;cursor:pointer;white-space:nowrap}
+.poprow{display:flex;gap:12px;padding:12px 0;border-top:1px solid #eee}
+.poprow:first-of-type{border-top:0}
+.popimg{width:96px;height:72px;flex:none;border-radius:8px;overflow:hidden;background:#f1f3f4;display:flex;align-items:center;justify-content:center;font-size:12px;color:#888}
+.popimg img{width:100%;height:100%;object-fit:cover}
+.popbody{flex:1;min-width:0}
+.popctl{display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap}
+.popctl input{width:110px;padding:8px;font-size:15px}
+.seg{display:flex;gap:6px;margin-top:4px}.seg button{flex:1;padding:8px 4px;border:1px solid #d0d5dd;border-radius:8px;background:#fff;font-size:14px;cursor:pointer;color:inherit}.seg button.on{background:#1a73e8;border-color:#1a73e8;color:#fff;font-weight:700}
+.bulk label.btn{padding:12px 16px;border-radius:10px;font-weight:600;cursor:pointer}
+.bulk{margin:12px 0 4px;padding:12px;border:1px dashed #c9ced6;border-radius:10px;background:#fafbfc}.bulklist{margin-top:8px}.bulkrow{display:flex;gap:10px;padding:8px 0;border-top:1px solid #eceff3}.bulkrow select{width:100%;margin-top:4px;font-size:15px;padding:6px}
+.filebtn{position:relative;overflow:hidden}
+.filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.empty{color:var(--sub);text-align:center;padding:24px 0}
+textarea{margin-top:10px;font-size:14px;resize:vertical}
+.grp{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:10px;background:#fafbfc}
+.ghead{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px 8px}
+.ghead>div{min-width:0}
+.ghead label{margin:0 0 2px}
+.ghead .full{grid-column:1 / -1}
+.ghead input{padding:10px;min-width:0;width:100%;font-size:15px}
+.badge{display:inline-block;font-size:12px;font-weight:700;border-radius:10px;padding:2px 8px;margin-left:6px;vertical-align:middle}
+.badge.due{background:var(--danger);color:#fff}
+.badge.soon{background:var(--warn-weak);color:#8a5a00}
+.badge.done{background:var(--ok-weak);color:#1e6b34}
+.badge.wait{background:var(--muted);color:var(--sub)}
+.card.due{border:2px solid var(--danger)}
+.gsub{font-size:13px;color:var(--sub);margin:-4px 0 8px}
+.notice .link{padding:0;margin-left:4px}
+.tab{font-size:15px;padding:10px 4px}
+.rcv{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.rcv .top{display:flex;align-items:baseline;gap:10px}
+.rcv .tm{font-size:20px;font-weight:700;flex:0 0 auto}
+.rcv .st{font-weight:700;font-size:16px}
+.rcv .mth{display:inline-block;font-size:12px;font-weight:700;border-radius:10px;padding:2px 8px;margin-top:6px;background:var(--accent-weak);color:#174ea6}
+.rcv .mth.dlv{background:var(--muted);color:var(--text)}
+.rcv .note{font-size:13px;color:var(--sub);margin-left:6px}
+.rcv .info{font-size:14px;margin-top:8px;line-height:1.6}
+.rcv .info a{color:var(--accent);font-weight:600;text-decoration:none;margin-left:6px}
+.rcv .its{font-size:14px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line);line-height:1.7}
+.rcv .its span{display:inline-block;margin-right:12px}
+.rcv .its small{color:#6b7280;font-size:12px}
+.trow{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.sw{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;white-space:nowrap;margin:0}
+.sw input{width:20px;height:20px;margin:0}
+.hiddenT{background:#f3f4f6;color:#6b7280}
+.lrow{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.lrow label{margin:0;font-size:13px;font-weight:700;width:6.5em;flex:none}
+.lrow input{flex:1;min-width:0;width:auto;box-sizing:border-box;padding:8px 10px;margin:0;-webkit-appearance:none;appearance:none;min-height:40px;background:#fff}
+.rcv .exp{font-size:13px;color:var(--sub);margin-top:6px}
+/* 支払いは現場で確かめる項目なので、他の情報より目立たせる */
+.rcv .pay{font-size:14px;margin-top:8px;padding:8px 10px;border-radius:8px;background:#fff8e1;border:1px solid #f0d890}
+.rcv .pay .r{display:flex;align-items:baseline;gap:10px}
+.rcv .pay .r+.r{margin-top:4px}
+/* 見出しの幅をそろえて、方法と金額が縦に並んで読めるようにする */
+.rcv .pay .r span{flex:0 0 4.5em;color:var(--sub);font-size:13px}
+.rcv .pay b{font-size:16px;word-break:break-all}
+.rcv .pay .amt{font-size:20px}
+/* 支払い無しは薄く。書いてある金額と見間違えないようにする */
+.rcv .pay .none{color:var(--sub);font-weight:600;font-size:15px}
+.rcv.past{opacity:.6}
+/* 受取済み。受け取ったものは一目で分かるように緑の枠にし、未受取だけが白く残るようにする */
+.rcv.got{border-color:#1e8e3e;background:#f3faf4}
+.rcv.got.past{opacity:1}
+.rcv .gotbox{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.rcv .gotbox .go{flex:1 1 auto;min-width:160px;background:#1e8e3e;color:#fff;border:0;border-radius:10px;padding:12px 16px;font-size:15px;font-weight:700}
+.rcv .gotbox .go:disabled{opacity:.5}
+.rcv .gotbox .lbl{flex:1 1 auto;font-size:15px;font-weight:700;color:#1e6b31}
+.rcv .gotbox .undo{background:#fff;color:var(--sub);border:1px solid var(--line);border-radius:10px;padding:8px 14px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div class="bar hidden" id="bar"><div class="in" id="barIn"></div></div>
+<div id="toast"></div>
+<div id="alerts"></div>
+<script>
+/* ===== 共通 ===== */
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+};
+const S = { view: 'loading', error: '', tournaments: [], today: '', session: null, date: null, tab: 'record',
+  day: null, loading: false, loadedAt: null, sel: new Set(), draft: {}, busy: false, admin: null, form: null };
+const app = document.getElementById('app');
+const bar = document.getElementById('bar');
+const barIn = document.getElementById('barIn');
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2800); }
+
+/* ===== 通知（音・振動・消えない帯） =====
+ * ブラウザは操作なしに音を鳴らせないため、最初のタップで AudioContext を起こしておく。
+ * 消音・音量ゼロ・画面ロックは越えられないので、帯とタイトルの件数で目でも気づけるようにする。 */
+const AL = { ctx: null, list: [] };
+function wakeAudio() {
+  try { if (!AL.ctx) AL.ctx = new (window.AudioContext || window.webkitAudioContext)(); if (AL.ctx.state === 'suspended') AL.ctx.resume(); } catch (e) {}
+}
+document.addEventListener('pointerdown', wakeAudio, { once: false, passive: true });
+/* 鈴の音。
+ * 鐘や鈴は倍音が整数比に並ばない（2倍・3倍…にならない）のが特徴で、そこが単純なビープと違う。
+ * [周波数の比, 大きさ, 減衰の長さ] を重ね、高い倍音ほど速く消すと撞いた鈴に近くなる。
+ * 立ち上がりは4ミリ秒。ここを緩めると鈴ではなく笛に聞こえる。 */
+const BELL = [[1, 1, 1], [2.02, 0.52, 0.72], [2.98, 0.34, 0.55], [4.07, 0.22, 0.42], [5.41, 0.13, 0.3]];
+function beep(times) {
+  wakeAudio();
+  const c = AL.ctx; if (!c || c.state !== 'running') return;
+  for (let i = 0; i < (times || 1); i++) {
+    const t0 = c.currentTime + i * 0.42;          // 余韻が長いので、前の音に少し重ねて鳴らす
+    const mix = c.createGain();
+    mix.gain.value = 0.12;                        // 倍音を足すぶん、1本ずつは小さくする
+    mix.connect(c.destination);
+    BELL.forEach(function (p, k) {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'sine';
+      o.frequency.value = 1180 * p[0];
+      if (k >= 3) o.detune.value = k === 3 ? 7 : -9;   // 高い倍音を少しずらすと金属らしい揺れが出る
+      const dur = 1.25 * p[2];
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(p[1], t0 + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g); g.connect(mix);
+      o.start(t0); o.stop(t0 + dur + 0.02);
+    });
+  }
+}
+function buzz() { try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {} }
+/** 帯を出す。同じ id は重ねない。tab を渡すとタップでそのタブへ移動する */
+function alertBar(id, text, tab, kind) {
+  if (AL.list.some(a => a.id === id)) return;
+  AL.list.push({ id, text, tab, kind: kind || '' });
+  beep(); buzz(); renderAlerts();
+}
+function closeAlert(id) { AL.list = AL.list.filter(a => a.id !== id); renderAlerts(); }
+function goAlert(id) { const a = AL.list.find(x => x.id === id); if (a && a.tab) pickTab(a.tab); closeAlert(id); }
+function renderAlerts() {
+  const box = document.getElementById('alerts');
+  // 数字を打っている途中に作り直すと、入力とカーソルが飛ぶ。次の10秒で作り直せばよい
+  const a = document.activeElement;
+  if (a && a.tagName === 'INPUT' && box.contains(a)) return;
+  const bars = expBars();   // 常時表示。閉じるボタンは出さない
+  box.innerHTML =
+    bars.map(b => `<div class="al ${b.cls}"><div class="tx" onclick="pickTab('close')">${esc(b.text)}</div>${b.live ? fixHtml(b.live) : ''}</div>`).join('') +
+    AL.list.map(a => `<div class="al ${a.kind}"><div class="tx" onclick="goAlert('${esc(a.id)}')">${esc(a.text)}</div><button onclick="closeAlert('${esc(a.id)}')">閉じる</button></div>`).join('');
+  const n = AL.list.length + bars.length;
+  document.body.classList.toggle('has-al', n > 0);
+  // 本数で高さが変わる。固定値だと本文がバナーの下に隠れる
+  document.documentElement.style.setProperty('--altop', (box.offsetHeight || 0) + 'px');
+  const base = '軽食 在庫管理';
+  document.title = n ? '(' + n + ') ' + base : base;
+}
+// Apps Script の公開URL（外部に置いた画面からはここへ送信する）
+const API_URL = 'https://script.google.com/macros/s/AKfycbyNSToSwLpP5j7c7tKeodstH8HOKnoYVNU1yrSahRfq0ZXxj8ZIL89zffPjkaPmm7oO/exec';
+async function call(fn, ...args) {
+  if (window.google && google.script && google.script.run) {
+    return new Promise((res, rej) => { google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...args); });
+  }
+  const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn, args }) });
+  if (!r.ok) throw new Error('サーバーエラー（' + r.status + '）');
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error);
+  return j.result;
+}
+function errMsg(e) { return e && e.message ? e.message : String(e); }
+function isNetErr(e) { return !navigator.onLine || /network|failed to fetch|ネットワーク|接続/i.test(errMsg(e)); }
+function netMsg(e) { return isNetErr(e) ? '通信できません。電波を確認してください' : errMsg(e); }
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+function md(ds) { if (!ds) return ''; const [y, m, d] = ds.split('-').map(Number); return m + '/' + d + '(' + '日月火水木金土'[new Date(y, m - 1, d).getDay()] + ')'; }
+function hhmm(d) { return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+function addDays(ds, n) { const [y, m, d] = ds.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); }
+function val(id) { const el = document.getElementById(id); return el ? el.value : ''; }
+/** PINの入力を正す。全角数字（１２３）と空白が混ざっても通す。
+ * 入力欄は伏せ字なので、全角で打っていても本人は気づけない。サーバーは半角でしか一致しない */
+function normPin(v) { return toHalf(v).replace(/\s/g, ''); }
+/** PINを一時的に見えるようにする。打ち間違いを目で確かめられないと、原因が分からないまま詰む */
+function togglePin(id, btn) {
+  const el = document.getElementById(id); if (!el) return;
+  const show = el.type === 'password';
+  el.type = show ? 'text' : 'password';
+  btn.textContent = show ? '隠す' : '表示';
+}
+function clone(o) { return JSON.parse(JSON.stringify(o)); }
+function dayKey(tid, date) { return 'kDay:' + tid + ':' + date; }
+
+/* ===== 未送信キュー（電波が弱いときは端末に保存して自動再送） ===== */
+function queue() { return LS.get('kQueue', []); }
+function setQueue(q) { LS.set('kQueue', q); }
+function enqueue(job) { const q = queue(); q.push(job); setQueue(q); }
+function pendingOut() {
+  const set = new Set(); const s = S.session; if (!s) return set;
+  queue().forEach(j => { if (j.kind === 'out' && j.tid === s.tid && j.date === S.date) j.names.forEach(n => set.add(n)); });
+  return set;
+}
+function pendingClose() { const s = S.session; return !!s && queue().some(j => j.kind === 'close' && j.tid === s.tid && j.date === S.date); }
+/** 送信待ちの受取済み。キー 店舗|受取時刻 → true（受取済みにした）／false（取消した）。後から押した方を採る */
+function pendingRecv() {
+  const m = new Map(); const s = S.session; if (!s) return m;
+  queue().forEach(j => { if (j.kind === 'recv' && j.tid === s.tid && j.date === S.date) m.set(j.key, j.on); });
+  return m;
+}
+async function flush() {
+  if (flush.running || !queue().length) return;
+  flush.running = true;
+  let changed = false;
+  try {
+    let q = queue();
+    while (q.length) {
+      try { await call(q[0].fn, ...q[0].args); }
+      catch (e) { if (isNetErr(e)) break; toast('未送信データを送信できませんでした：' + errMsg(e)); }
+      q = queue(); q.shift(); setQueue(q); changed = true;
+    }
+  } finally { flush.running = false; }
+  if (changed) {
+    if (!queue().length) toast('未送信データを送信しました');
+    if (S.view === 'main') loadDay(true);
+  }
+}
+window.addEventListener('online', flush);
+setInterval(flush, 20000);
+
+/* ===== 起動 ===== */
+async function init() {
+  S.view = 'loading'; render();
+  const saved = LS.get('kSession', null);
+  try { const r = await call('getTournaments'); S.tournaments = r.list; S.today = r.today; }
+  catch (e) {
+    if (saved && isNetErr(e) && LS.get('kSessInfo', null)) return enterOffline(saved);
+    S.view = 'error'; S.error = netMsg(e); return render();
+  }
+  if (saved) {
+    try { await login(saved.tid, saved.pin, saved.staff); flush(); return; }
+    catch (e) { if (isNetErr(e) && LS.get('kSessInfo', null)) return enterOffline(saved); LS.del('kSession'); }
+  }
+  S.view = 'login'; render();
+}
+function enterOffline(saved) {
+  const info = LS.get('kSessInfo');
+  S.session = { tid: saved.tid, pin: saved.pin, staff: saved.staff, name: info.name, days: info.days };
+  S.date = info.date || info.days[0] || null;
+  S.day = S.date ? LS.get(dayKey(saved.tid, S.date), null) : null;
+  S.view = 'main'; render();
+  toast('オフラインです。保存済みのデータで表示しています');
+}
+async function login(tid, pin, staff) {
+  const r = await call('staffLogin', tid, pin);
+  S.session = { tid, pin, staff, name: r.name, days: r.days };
+  S.today = r.today;
+  S.date = r.days.includes(r.today) ? r.today : (r.days.find(d => d >= r.today) || r.days[r.days.length - 1] || null);
+  // 通知から開いたときは注文タブを出す。届け先と中身をすぐ確かめられるようにするため
+  S.tab = /[?&]tab=order\b/.test(location.search) ? 'order' : 'record';
+  S.sel = new Set(); S.draft = {};
+  S.day = S.date ? LS.get(dayKey(tid, S.date), null) : null;
+  LS.set('kSession', { tid, pin, staff }); LS.set('kStaffName', staff);
+  saveSess();
+  LS.set('kSessInfo', { name: r.name, days: r.days, date: S.date });
+  S.view = 'main';
+  await loadDay();
+}
+async function loadDay(quiet) {
+  const s = S.session;
+  if (!S.date) { S.day = null; return render(); }
+  const date = S.date;
+  S.loading = true;
+  if (!quiet) render();
+  try {
+    const r = await call('getDayState', s.tid, s.pin, date);
+    if (date !== S.date) return; // 読み込み中に日付が切り替わった
+    S.day = r; S.loadedAt = new Date(); LS.set(dayKey(s.tid, date), r);
+    saveSess();   // 日付を切り替えたら、通知が見に行く日付も合わせる
+  } catch (e) {
+    if (!quiet) toast(netMsg(e));
+  } finally { S.loading = false; }
+  if (S.day) S.day.items.forEach(it => { if (it.soldOut) S.sel.delete(it.name); });
+  checkExpiry();
+  checkOrders();
+  render();
+}
+
+/* ===== 描画 ===== */
+function render() {
+  renderView();
+  renderAlerts();   // 状態が変わるたびにバナーも作り直す。登録した瞬間に赤を消すため
+}
+function renderView() {
+  if (S.view === 'loading') { hideBar(); app.innerHTML = '<div class="empty">読み込み中…</div>'; return; }
+  if (S.view === 'error') { hideBar(); app.innerHTML = `<h1>軽食 在庫管理</h1><div class="card"><div class="notice warn">${esc(S.error)}</div><button class="btn" onclick="init()">再読み込み</button></div>`; return; }
+  ({ login: renderLogin, main: renderMain, adminLogin: renderAdminLogin, adminList: renderAdminList, adminEdit: renderAdminEdit, adminPop: renderAdminPop, adminOrd: renderAdminOrd })[S.view]();
+}
+function hideBar() { bar.classList.add('hidden'); const w = document.querySelector('.wrap'); if (w) w.style.paddingBottom = ''; }
+function showBar(html) { barIn.innerHTML = html; bar.classList.remove('hidden'); const w = document.querySelector('.wrap'); if (w) w.style.paddingBottom = (bar.offsetHeight + 24) + 'px'; }
+
+/* --- ログイン --- */
+function renderLogin() {
+  hideBar();
+  const opts = S.tournaments.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
+  app.innerHTML = `<h1>軽食 在庫管理</h1><div class="card">
+    ${S.tournaments.length ? '' : '<div class="notice warn">表示中のイベントがありません。管理者メニューでイベントを「表示」にしてください。</div>'}
+    <label>イベント</label><select id="lgT">${opts}</select>
+    <label>スタッフPIN <button type="button" class="link" style="font-size:13px" onclick="togglePin('lgP',this)">表示</button></label><input id="lgP" type="password" inputmode="numeric" autocomplete="off">
+    <label>名前</label><input id="lgN" value="${esc(LS.get('kStaffName', ''))}" placeholder="例：佐藤">
+    <button class="btn" style="margin-top:16px" onclick="doLogin()" ${S.tournaments.length ? '' : 'disabled'}>開始</button></div>
+    <div style="text-align:center"><button class="link" onclick="openAdmin()">管理者メニュー</button></div>`;
+}
+async function doLogin() {
+  const tid = val('lgT'), pin = normPin(val('lgP')), staff = val('lgN').trim();
+  if (!pin) return toast('PINを入力してください');
+  if (!staff) return toast('名前を入力してください');
+  try { await login(tid, pin, staff); } catch (e) { toast(netMsg(e)); }
+}
+function logout() {
+  const q = queue().length;
+  if (!confirm(q ? `未送信のデータが${q}件あります。切り替えても自動送信は続きます。切り替えますか？` : 'イベント・入力者を切り替えますか？')) return;
+  LS.del('kSession'); LS.del('kSessInfo');
+  S.session = null; S.day = null;
+  idbPut('sess', null); idbPut('seen', null);   // 通知のためのPINも消す
+  backToLogin();
+}
+
+/* --- メイン --- */
+function renderMain() {
+  const s = S.session;
+  let h = `<div class="header"><div><h1 style="margin-bottom:4px">${esc(s.name)}</h1><div class="small">入力者：${esc(s.staff)}　<span style="color:${S.loadedAt && Date.now() - S.loadedAt.getTime() > 180000 ? 'var(--danger)' : 'var(--sub)'}">${esc(freshText())}</span></div></div><button class="link" onclick="logout()">切替</button></div>`;
+  if (!s.days.length) { hideBar(); app.innerHTML = h + '<div class="card empty">開催日が設定されていません。管理者に連絡してください。</div>'; return; }
+  h += '<div class="chips">' + s.days.map(d => `<button class="chip ${d === S.date ? 'on' : ''}" onclick="pickDate('${d}')">${md(d)}</button>`).join('') + '</div>';
+  const nOpen = ((S.day && S.day.orders) || []).filter(o => o.state === '受付' && inMyArea(o.table)).length;
+  h += `<div class="tabs"><button class="tab ${S.tab === 'record' ? 'on' : ''}" onclick="pickTab('record')">在庫切れ記録</button><button class="tab ${S.tab === 'close' ? 'on' : ''}" onclick="pickTab('close')">期限切れ</button><button class="tab ${S.tab === 'recv' ? 'on' : ''}" onclick="pickTab('recv')">受取</button><button class="tab ${S.tab === 'order' ? 'on' : ''}" onclick="pickTab('order')">注文${nOpen ? '（' + nOpen + '）' : ''}</button></div>`;
+  const q = queue().filter(j => j.tid === s.tid).length;
+  if (q) h += `<div class="notice warn">未送信が${q}件あります。通信が回復すると自動で送信します。</div>`;
+  if (!S.day) {
+    h += S.loading ? '<div class="card empty">読み込み中…</div>' : '<div class="card empty">データを取得できません。電波を確認して「更新」を押してください。<br><button class="link" onclick="loadDay()">更新</button></div>';
+    hideBar(); app.innerHTML = h; return;
+  }
+  h += S.tab === 'record' ? recordHtml() : S.tab === 'close' ? closeHtml() : S.tab === 'order' ? orderHtml() : recvHtml();
+  h += `<div class="small" style="text-align:center;margin-top:12px">${S.loadedAt ? '最終更新 ' + hhmm(S.loadedAt) : 'オフライン表示'}　<button class="link" onclick="loadDay()">更新</button></div>`;
+  app.innerHTML = h;
+  const has = S.day.items.length;
+  if (S.tab === 'record' && has) {
+    const n = S.sel.size;
+    showBar((n ? lateHtml() : '') + `<button class="btn btn-danger" ${n && !S.busy ? '' : 'disabled'} onclick="submitOut()">${n ? `在庫切れを記録（${n}件）` : '在庫切れの品目を選んでください'}</button>`);
+  } else if (S.tab === 'close' && has) {
+    showBar(`<button class="btn" ${S.busy ? 'disabled' : ''} onclick="submitClose()">期限切れ数を送信</button>`);
+  } else hideBar();
+}
+function pickDate(d) {
+  if (d === S.date) return;
+  S.date = d; S.sel.clear();
+  S.day = LS.get(dayKey(S.session.tid, d), null); S.loadedAt = null;
+  const info = LS.get('kSessInfo', null); if (info) { info.date = d; LS.set('kSessInfo', info); }
+  loadDay();
+}
+function pickTab(t) { S.tab = t; render(); loadDay(true); }
+
+/* --- 時間帯ごとのグループ表示（受取時間。旧データは品目名末尾の「（10:30）」） --- */
+function slotOf(name) { const m = String(name).match(/（(\d{1,2}:\d{2})）$/); return m ? m[1] : ''; }
+function baseName(name) { return String(name).replace(/（\d{1,2}:\d{2}）$/, ''); }
+function toMin(t) { const [h, m] = (t || '99:99').split(':').map(Number); return h * 60 + m; }
+function recvOf(it) { return it.recv || slotOf(it.name); }
+function groupBySlot(items) {
+  const g = [];
+  items.forEach((it, i) => { const s = recvOf(it); let x = g.find(y => y.slot === s); if (!x) g.push(x = { slot: s, list: [] }); x.list.push([it, i]); });
+  return g.sort((a, b) => toMin(a.slot) - toMin(b.slot));
+}
+function slotHead(slot) { return slot ? '<h2>' + esc(slot) + ' 受取分</h2>' : ''; }
+
+/* --- 賞味期限 --- */
+function parseExp(s) { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/); return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) : null; }
+function fmtExp(s) { const d = parseExp(s); return d ? (d.getMonth() + 1) + '/' + d.getDate() + ' ' + hhmm(d) : ''; }
+function groupByReceipt(items) {
+  const g = [];
+  items.forEach((it, i) => {
+    const key = recvOf(it) + '|' + (it.store || '') + '|' + (it.exp || '');
+    let x = g.find(y => y.key === key);
+    if (!x) g.push(x = { key, recv: recvOf(it), store: it.store || '', exp: it.exp || '', method: it.method || '', addr: it.addr || '', tel: it.tel || '', pay: it.pay || '', amt: it.amt || '', list: [] });
+    x.list.push([it, i]);
+  });
+  return g.sort((a, b) => { const ea = parseExp(a.exp), eb = parseExp(b.exp); return (ea ? ea.getTime() : 9e15) - (eb ? eb.getTime() : 9e15) || toMin(a.recv) - toMin(b.recv); });
+}
+/** 受取グループの状態：due=期限到来で未入力 / soon=1時間以内 / wait=期限前 / done=入力済み / none=期限未設定 */
+function expStatus(g) {
+  const live = g.list.filter(([it]) => !it.soldOut && !pendingOut().has(it.name));
+  if (!live.length || live.every(([it]) => it.remain != null)) return { cls: 'done', text: '入力済み' };
+  const d = parseExp(g.exp);
+  if (!d) return { cls: 'none', text: '' };
+  const left = Math.round((d - Date.now()) / 60000);
+  if (left <= 0) return { cls: 'due', text: '賞味期限切れ・入力してください' };
+  const t = left >= 60 ? Math.floor(left / 60) + '時間' + (left % 60 ? left % 60 + '分' : '') : left + '分';
+  return { cls: left <= 60 ? 'soon' : 'wait', text: 'あと' + t };
+}
+function dueCount() { return S.day ? groupByReceipt(S.day.items).filter(g => expStatus(g).cls === 'due').length : 0; }
+
+/* --- 賞味期限の予告通知 ---
+ * 期限の EXP_WARN_MIN 分前になったら受取ごとに1回だけ知らせる。
+ * 出した記録のキーは イベントID|開催日|店舗|受取時刻|賞味期限。賞味期限を直すとキーが変わるので出し直す。
+ * 20分前を過ぎてから画面を開いた場合も、期限前なら1回出す。端末ごとに記録するので、複数の端末ではそれぞれ鳴る。 */
+const EXP_WARN_MIN = 30;
+// localStorage が使えない端末でも、開いている間は出し直さないように記憶を持つ
+const expMem = {};
+function expNoted() { const o = LS.get('kExpNoted', {}); const base = o && typeof o === 'object' && !Array.isArray(o) ? o : {}; Object.keys(expMem).forEach(k => { base[k] = expMem[k]; }); return base; }
+function pruneExpNoted(o) { const lim = Date.now() - 2 * 864e5; let ch = false; Object.keys(o).forEach(k => { if (!(o[k] > lim)) { delete o[k]; ch = true; } }); if (ch) LS.set('kExpNoted', o); return o; }
+/** 受取ごとに、まだ対応していない品目と残り時間を出す。バナーと音の両方がこれを使う */
+function expLive() {
+  if (!S.day || !S.date) return [];
+  const pend = pendingOut(), out = [];
+  groupByReceipt(S.day.items).forEach(g => {
+    const d = parseExp(g.exp); if (!d) return;                 // 賞味期限が未設定なら何も出せない
+    const live = g.list.filter(([it]) => !it.soldOut && !pend.has(it.name) && it.remain == null);
+    if (!live.length) return;                                  // 在庫切れ・入力済みだけなら知らせない
+    const names = live.map(([it]) => baseName(it.name));
+    out.push({
+      g: g, ms: d - Date.now(), live: live,
+      label: names.length === 1 ? names[0] : names.slice(0, 2).join('・') + ' ほか' + (names.length - 2) + '品目',
+    });
+  });
+  return out;
+}
+/** 画面の上に出しっぱなしにするバナー。閉じられないので、対応するまで必ず目に入る。
+ * AL.list と違って覚えておかず、毎回いまの状態から作り直す。だから期限切れ数を入れた瞬間に消える */
+function expBars() {
+  if (S.view !== 'main') return [];
+  return expLive()
+    .filter(x => x.ms <= EXP_WARN_MIN * 60000)
+    .sort((a, b) => a.ms - b.ms)                               // 切れたものを上に出す
+    .map(x => x.ms <= 0
+      ? { cls: 'over', text: x.label + ' が期限切れになりました。', live: x.live }   // live があれば入力欄を出す
+      : { cls: 'soon', text: 'あと' + Math.ceil(x.ms / 60000) + '分で ' + x.label + ' が期限切れです' });
+}
+/** 赤バナーの中の入力欄。期限切れタブに移らなくても、ここで数を入れて登録できる。
+ * 値は draftIn で S.draft に入るので、バナーが作り直されても消えない */
+function fixHtml(live) {
+  return '<div class="fix">' + live.map(([it, i]) =>
+    `<label>${esc(baseName(it.name))}<input type="number" inputmode="numeric" min="0" step="1" placeholder="個数" value="${esc(closeValue(it))}" data-i="${i}" oninput="draftIn(this)"></label>`).join('') +
+    `<button class="go" ${S.busy ? 'disabled' : ''} onclick="submitCloseBar('${live.map(([, i]) => i).join(',')}')">登録</button></div>`;
+}
+/* 音と振動は受取ごとに1回だけ。バナーは出しっぱなしなので、鳴らすのは気づかせる最初の一度でよい */
+function checkExpiry() {
+  if (S.view !== 'main' || !S.day || !S.session || !S.date) return;
+  const noted = pruneExpNoted(expNoted());
+  let changed = false;
+  expLive().forEach(x => {
+    const g = x.g;
+    const base = S.session.tid + '|' + S.date + '|' + g.store + '|' + g.recv + '|' + g.exp;
+    // 予告と期限切れで別に鳴らす。予告を聞き逃しても、切れた時点でもう一度気づける
+    const key = x.ms <= 0 ? 'over:' + base : (x.ms <= EXP_WARN_MIN * 60000 ? 'soon:' + base : '');
+    if (!key || noted[key]) return;
+    noted[key] = expMem[key] = Date.now(); changed = true;
+    beep(x.ms <= 0 ? 4 : 2); buzz();
+  });
+  if (changed) LS.set('kExpNoted', noted);
+  renderAlerts();                                              // 残り分数を進める
+}
+/** 最終取得からの経過。つながっていないことに気づけるように常に出す */
+function freshText() {
+  if (!S.loadedAt) return '未取得';
+  const m = Math.floor((Date.now() - S.loadedAt.getTime()) / 60000);
+  return m < 1 ? 'たった今更新' : m + '分前に更新';
+}
+
+/* --- 在庫切れ記録 --- */
+function recordHtml() {
+  const items = S.day.items;
+  if (!items.length) return '<div class="card empty">この日の軽食が設定されていません</div>';
+  const pend = pendingOut();
+  const due = dueCount();
+  return (due ? `<div class="notice warn">賞味期限を過ぎた受取が${due}件あります。期限切れ数を入力してください。<button class="link" onclick="pickTab('close')">期限切れへ</button></div>` : '') +
+    groupBySlot(items).map(g => slotHead(g.slot) + '<div class="grid">' + g.list.map(([it, i]) => {
+    const nm = esc(baseName(it.name));
+    if (it.soldOut) { const o = it.soldOut; return `<div class="item out"><div>${nm}</div><div class="meta">在庫切れ ${esc(o.time)}（${esc(o.by)}${o.late ? '・' + esc(o.at) + 'に後から記録' : ''}）</div>${o.note ? `<div class="meta">備考：${esc(o.note)}</div>` : ''}<button class="cancel" onclick="cancelOut(${i})">取消</button></div>`; }
+    if (pend.has(it.name)) return `<div class="item out pending"><div>${nm}</div><div class="meta">在庫切れ（送信待ち）</div></div>`;
+    const on = S.sel.has(it.name);
+    return `<button class="item ${on ? 'sel' : ''}" onclick="toggle(${i})"><div>${nm}</div><div class="meta">${on ? '✓ 選択中' : '在庫数 ' + it.stock}</div></button>`;
+  }).join('') + '</div>').join('');
+}
+/** 品目を選択中に下部バーへ表示：すぐに押せなかった場合の在庫切れ時刻と備考 */
+function lateHtml() {
+  return `<div class="lrow"><label for="rcTime">在庫切れ時刻</label><input id="rcTime" type="time" value="${esc(S.outAt || '')}" oninput="S.outAt=this.value"></div>
+    <div class="lrow"><label for="rcNote">備考</label><input id="rcNote" type="text" maxlength="200" placeholder="任意" value="${esc(S.outNote || '')}" oninput="S.outNote=this.value"></div>
+    <div class="small" style="margin:2px 0 8px">すぐに押せなかった場合のみ時刻を入力。空欄なら今の時刻で記録します。</div>`;
+}
+function toggle(i) { const n = S.day.items[i].name; S.sel.has(n) ? S.sel.delete(n) : S.sel.add(n); render(); }
+async function submitOut() {
+  const names = [...S.sel]; if (!names.length || S.busy) return;
+  const outAt = (S.outAt || '').trim(), note = (S.outNote || '').trim();
+  if (outAt && md(S.date) === md(S.today)) { const [h, m] = outAt.split(':').map(Number), n = new Date(); if (h >= 5 && h * 60 + m > n.getHours() * 60 + n.getMinutes() + 5) return toast('在庫切れ時刻が今より後になっています'); }
+  if (!confirm('以下を在庫切れとして記録します。\n\n' + names.map(n => '・' + n).join('\n') + '\n\n在庫切れ時刻：' + (outAt || '今') + (note ? '\n備考：' + note : ''))) return;
+  const s = S.session;
+  const args = [s.tid, s.pin, S.date, names, s.staff, uid(), Date.now(), outAt, note];
+  S.busy = true; render();
+  try {
+    S.day = await call('markSoldOut', ...args); S.loadedAt = new Date(); LS.set(dayKey(s.tid, S.date), S.day);
+    toast('記録しました');
+  } catch (e) {
+    if (isNetErr(e)) { enqueue({ fn: 'markSoldOut', args, kind: 'out', tid: s.tid, date: S.date, names }); toast('通信できないため端末に保存しました。回復後に自動送信します'); }
+    else toast(errMsg(e));
+  }
+  S.sel.clear(); S.outAt = ''; S.outNote = ''; S.busy = false; render();
+}
+async function cancelOut(i) {
+  const it = S.day.items[i];
+  if (!confirm(`「${it.name}」の在庫切れ記録を取り消しますか？`)) return;
+  const s = S.session;
+  S.busy = true;
+  try { S.day = await call('cancelSoldOut', s.tid, s.pin, S.date, it.name, s.staff); S.loadedAt = new Date(); toast('取り消しました'); }
+  catch (e) { toast(isNetErr(e) ? '通信できないため取り消せません' : errMsg(e)); }
+  S.busy = false; render();
+}
+
+/* --- 受取（受取時間・受取方法・住所の一覧） --- */
+function isPickup(m) { return /店舗|受け?取|テイクアウト|持ち帰/.test(m || '') && !/配達|デリバリー|配送|出前/.test(m || ''); }
+function methodLabel(m) {
+  const t = String(m || '').replace(/　/g, ' ').trim();
+  if (!t) return { label: '', note: '' };
+  const lab = /配達|デリバリー|配送|出前|ウーバー|uber/i.test(t) ? '配達' : isPickup(t) ? '店舗受取' : t;
+  const note = t.replace(/^(店舗)?受け?取り?|^配達|^デリバリー/, '').trim();
+  return { label: lab, note: lab === t ? '' : note };
+}
+/* --- 注文（卓上から届いたもの） --- */
+function deviceId() { let d = LS.get('kDevice', ''); if (!d) { d = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); LS.set('kDevice', d); } return d; }
+/* --- 担当する卓（フロア）---
+ * フロアごとに端末を1台置く運用のために、注文の表示と通知を卓番号で絞る。
+ * 絞るのは「表示」だけで、サーバーには何も送らない。選んだ内容は端末ごとに覚える。
+ * まとまりは管理画面の卓設定で決めたフロア（「B2」「6F」など）。決めていなければ卓番号の百の位でまとめる。 */
+function areaKey() { const s = S.session; return 'kOrdArea:' + (s ? s.tid : ''); }
+function myArea() { return String(LS.get(areaKey(), '') || ''); }
+function setArea(a) { LS.set(areaKey(), a); checkOrders.seen = {}; render(); }
+function areaOf(table) {
+  const t = String(table == null ? '' : table).trim();
+  // 管理画面の卓設定で「B2: 100-102」のようにフロアを決めてあれば、それを使う。
+  // 卓番号の百の位が階と一致しない会場（B2に100〜400番台が全部ある）があるため
+  const f = (S.day && S.day.tableFloors) || {};
+  if (f[t]) return f[t];
+  if (!/^\d+$/.test(t)) return 'その他';        // VIP など数字でない卓
+  const n = Number(t);
+  return n >= 100 ? Math.floor(n / 100) + '00番台' : 'その他';
+}
+/** 登録されている卓から、選べるまとまりを作る。1つしか無ければ絞る意味がないので出さない */
+function areaList() {
+  const t = (S.day && S.day.tables) || [];
+  const m = new Map();
+  t.forEach(x => {
+    const a = areaOf(x), n = /^\d+$/.test(String(x).trim()) ? Number(x) : Infinity;
+    const e = m.get(a) || { n: 0, min: Infinity };
+    e.n++; if (n < e.min) e.min = n; m.set(a, e);
+  });
+  // 並びは、そのまとまりで一番小さい卓番号の順。「B2」「6F」のような名前でも会場の並びどおりになる
+  return [...m.entries()].sort((a, b) => a[1].min - b[1].min || (a[0] < b[0] ? -1 : 1)).map(([a, e]) => [a, e.n]);
+}
+function inMyArea(table) { const a = myArea(); return !a || areaOf(table) === a; }
+function areaChips() {
+  const list = areaList();
+  if (list.length < 2) return '';
+  // 卓の付け方が変わって、覚えている担当がどこにも無くなったら「全部」に戻す
+  if (myArea() && !list.some(x => x[0] === myArea())) LS.del(areaKey());
+  const cur = myArea();
+  return '<div class="small" style="margin-top:10px">担当する卓（この端末だけの設定）</div><div class="chips">' +
+    `<button class="chip ${cur ? '' : 'on'}" onclick="setArea('')">全部</button>` +
+    list.map(([a, n]) => `<button class="chip ${cur === a ? 'on' : ''}" onclick="setArea('${esc(a)}')">${esc(a)}（${n}卓）</button>`).join('') +
+    '</div>';
+}
+
+function orderHtml() {
+  const all = (S.day && S.day.orders) || [];
+  const os = all.filter(o => inMyArea(o.table));
+  const hidden = all.length - os.length;
+  const d = S.day || {};
+  const open = !!d.orderOpenNow;          // 受付中で、かつ受付時間内。実際に届くかどうか
+  const head = `<div class="notice ${open ? 'info' : 'warn'}">${
+    open ? '卓上からの注文を受け付けています。'
+      : d.orderOpen ? `いまは受付時間外です（${esc(d.orderHours || '')}）。注文は届きません。`
+      : '卓上からの注文は停止中です（管理画面で切り替えます）。'}</div>` + pushHtml() + areaChips() + drinkHtml() +
+    (hidden ? `<div class="notice warn" style="margin-top:8px">ほかの担当ぶんの注文を${hidden}件隠しています。<button class="link" onclick="setArea('')">全部見る</button></div>` : '');
+  if (!os.length) return head + '<div class="card empty">未対応の注文はありません</div>';
+  const byId = [];
+  os.forEach(o => { let g = byId.find(x => x.id === o.id); if (!g) byId.push(g = { id: o.id, table: o.table, seat: o.seat, at: o.at, lines: [] }); g.lines.push(o); });
+  const rank = g => g.lines.some(l => l.state === '受付') ? 0 : 1;
+  byId.sort((a, b) => rank(a) - rank(b) || (a.at < b.at ? 1 : -1));
+  return head + byId.map(g => {
+    const waiting = g.lines.some(l => l.state === '受付');
+    const by = (g.lines.filter(l => l.by)[0] || {}).by || '';
+    return `<div class="card" style="border-left:4px solid ${waiting ? 'var(--danger)' : 'var(--accent)'}">
+      <div style="font-weight:700;font-size:17px">${esc(g.table)}番テーブル ${esc(g.seat)}番シート</div>
+      <div class="small">受付 ${esc(g.at)}${by ? '　担当：' + esc(by) : ''}</div>
+      <div style="margin-top:8px">${g.lines.map(l => `<div>${esc(l.name)}${l.qty > 1 ? ' ×' + l.qty : ''}${l.ticket ? `<span class="small">（ドリチケ${esc(l.ticket)}枚）</span>` : ''}　<b>${esc(l.state)}</b></div>`).join('')}</div>
+      <div class="popctl" style="margin-top:10px">
+        ${waiting ? `<button class="btn-sub" ${S.busy ? 'disabled' : ''} onclick="ordGo('${esc(g.id)}')">届けに行く</button>` : ''}
+        <button class="btn-sub" ${S.busy ? 'disabled' : ''} onclick="ordDone('${esc(g.id)}')">完了</button>
+        <button class="btn-sub" ${S.busy ? 'disabled' : ''} onclick="ordCancel('${esc(g.id)}')">取消</button>
+      </div></div>`;
+  }).join('');
+}
+/* --- ドリンクの品切れ（その日だけ。一覧そのものは全イベント共通で管理画面にある） --- */
+// 送信待ちは本番の記録より優先して出す（受取済みボタンと同じ考え方）
+function pendingDrink() {
+  const m = new Map(); const s = S.session; if (!s) return m;
+  queue().forEach(j => { if (j.kind === 'dout' && j.tid === s.tid && j.date === S.date) m.set(j.key, j.on); });
+  return m;
+}
+function drinkOutState() {
+  const ds = (S.day && S.day.drinks) || [], q = pendingDrink();
+  return ds.map(d => ({ name: d.name, out: q.has(d.name) ? q.get(d.name) : !!d.soldOut, wait: q.has(d.name) }));
+}
+function drinkHtml() {
+  const st = drinkOutState();
+  if (!st.length) return '';
+  const n = st.filter(x => x.out).length;
+  // 品目名を onclick に埋めるとクォートで壊れるため、番号だけ渡す（受取の S.rg と同じ理由）
+  return `<div class="card" style="margin-top:8px"><div style="font-weight:700">ドリンクの品切れ${n ? '（' + n + '件）' : ''}</div>
+    <div class="small" style="margin-top:4px">押すと、その日だけ卓上の注文画面から消えます。入ったらもう一度押して戻します。</div>
+    <div class="chips wrap" style="margin-top:4px">${st.map((x, i) =>
+      `<button class="chip ${x.out ? 'out' : ''}" ${S.busy ? 'disabled' : ''} onclick="toggleDrink(${i})">${esc(x.name)}${x.out ? '　品切れ' : ''}${x.wait ? '（送信待ち）' : ''}</button>`).join('')}</div></div>`;
+}
+async function toggleDrink(i) {
+  if (S.busy) return;
+  const st = drinkOutState()[i]; if (!st) return;
+  const on = !st.out;
+  if (on && !confirm('「' + st.name + '」を品切れにしますか？\n\nこの日の卓上の注文画面から消えます。入ったらもう一度押して戻せます。')) return;
+  const s = S.session, date = S.date;
+  const args = [s.tid, s.pin, date, st.name, on, s.staff];
+  S.busy = true; render();
+  try {
+    const list = await call('markDrinkOut', ...args);
+    if (S.day) { S.day.drinks = list; LS.set(dayKey(s.tid, date), S.day); }
+    toast(on ? '品切れにしました' : '品切れを戻しました');
+  } catch (e) {
+    if (isNetErr(e)) {
+      enqueue({ fn: 'markDrinkOut', args, kind: 'dout', tid: s.tid, date: date, key: st.name, on: on });
+      toast('通信できないため端末に保存しました。回復後に自動送信します');
+    } else toast(errMsg(e));
+  }
+  S.busy = false; render();
+}
+
+async function ordSet(id, state, reason) {
+  const s = S.session;
+  const tid = s.tid, date = S.date;
+  S.busy = true; render();
+  try {
+    const r = await call('setOrder', s.tid, s.pin, id, 0, state, s.staff, deviceId(), reason || '');
+    // 通信中にイベントや日付を切り替えていたら、その画面に前の一覧を入れない
+    if (S.day && S.session && S.session.tid === tid && S.date === date) S.day.orders = r.orders;
+    toast(state === '配達中' ? 'あなたが担当になりました' : state + 'にしました');
+  } catch (e) { toast(errMsg(e)); loadDay(true); }
+  finally { S.busy = false; render(); }
+}
+// 応答を受け取るまで配達を始めない。回線が切れたら担当は未確定のまま
+function ordGo(id) { ordSet(id, '配達中'); }
+function ordDone(id) { ordSet(id, '完了'); }
+function ordCancel(id) {
+  const r = prompt('取消の理由を入れてください（品切れ／席に居ない／その他）', '品切れ');
+  if (r === null) return;
+  ordSet(id, '取消', r);
+}
+/* ===== 端末への通知（Webプッシュ） =====
+ * 画面を閉じていても届くようにする。ホーム画面に追加してから使う（iOS はそれが条件）。
+ * 本文は付けられない（暗号化が要る）ので、「新しい注文があります」とだけ出す。
+ * 購読はサーバーに保存し、イベント×端末ごとに1行持つ。 */
+const PUSH = { sup: false, perm: 'default', on: false, busy: false, msg: '' };
+
+/* サービスワーカーと共有する保存庫。
+ * 通知が届いたとき、サービスワーカーはここの { tid, pin, date } を使って
+ * サーバーに注文を聞きに行き、卓・席・品目を通知に出す。
+ * localStorage はサービスワーカーから読めないので、IndexedDB に置いている。 */
+const IDB = { name: 'keishoku', store: 'kv' };
+function idbOpen() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(IDB.name, 1);
+    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains(IDB.store)) r.result.createObjectStore(IDB.store); };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function idbPut(k, v) {
+  try {
+    const db = await idbOpen();
+    await new Promise(res => {
+      const t = db.transaction(IDB.store, 'readwrite');
+      if (v === null) t.objectStore(IDB.store).delete(k); else t.objectStore(IDB.store).put(v, k);
+      t.oncomplete = t.onerror = t.onabort = () => res();
+    });
+  } catch (e) {}   // 保存庫が使えない端末でも、画面は普通に動かす
+}
+/** いまのログインと表示中の日付を保存庫に写す。通知の中身を作るのに使う */
+function saveSess() {
+  const s = S.session;
+  idbPut('sess', s && S.date ? { tid: s.tid, pin: s.pin, date: S.date, staff: s.staff } : null);
+}
+
+
+/** サービスワーカーを登録する。失敗しても画面は普通に使える */
+/** 通知をタップしたとき、開いたままのタブを注文タブに切り替える */
+function pushOpenOrder() {
+  if (S.view !== 'main') return;
+  S.tab = 'order';
+  render();
+  const el = document.querySelector('.tabs');
+  if (el) el.scrollIntoView({ block: 'start' });
+}
+
+async function pushInit() {
+  PUSH.sup = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  if (!PUSH.sup) return;
+  PUSH.perm = Notification.permission;
+  try {
+    navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'open-order') pushOpenOrder(); });
+    const reg = await navigator.serviceWorker.register('sw.js');
+    const sub = await reg.pushManager.getSubscription();
+    PUSH.on = !!sub;
+  } catch (e) { PUSH.sup = false; }
+  render();
+}
+
+/** ホーム画面から開いているか。iOS はこれが真でないと購読できない */
+function pushStandalone() {
+  return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+}
+function pushIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent); }
+
+function pushHtml() {
+  if (!PUSH.sup) return '';
+  const head = '<div style="font-weight:700">この端末への通知</div>';
+  const box = h => `<div class="card" style="margin-top:8px">${head}${h}</div>`;
+  if (PUSH.msg) return box(`<div class="small" style="margin-top:4px">${esc(PUSH.msg)}</div>`);
+  if (pushIOS() && !pushStandalone()) {
+    return box('<div class="small" style="margin-top:4px">画面を閉じていても通知を受け取れます。ただし iPhone では、共有ボタンから「ホーム画面に追加」して、そのアイコンから開き直してください。</div>');
+  }
+  if (PUSH.perm === 'denied') {
+    return box('<div class="small" style="margin-top:4px">この端末で通知が拒否されています。端末の設定からこのサイトの通知を許可してください。</div>');
+  }
+  if (PUSH.on) {
+    return box('<div class="small" style="margin-top:4px">受け取ります。画面を閉じていても、新しい注文でこの端末が鳴ります。</div>'
+      + `<div class="popctl" style="margin-top:10px"><button class="btn-sub" ${PUSH.busy ? 'disabled' : ''} onclick="disablePush()">通知を止める</button></div>`);
+  }
+  return box('<div class="small" style="margin-top:4px">画面を閉じていても、新しい注文でこの端末が鳴るようになります。</div>'
+    + `<div class="popctl" style="margin-top:10px"><button class="btn" ${PUSH.busy ? 'disabled' : ''} onclick="enablePush()">通知を受け取る</button></div>`);
+}
+
+/** base64url の公開鍵を Uint8Array にする（applicationServerKey はバイト列で渡す） */
+function pushKeyBytes(b64) {
+  const t = (b64 + '='.repeat((4 - b64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(t), u = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) u[i] = raw.charCodeAt(i);
+  return u;
+}
+function pushB64(buf) {
+  const u = new Uint8Array(buf); let str = '';
+  for (let i = 0; i < u.length; i++) str += String.fromCharCode(u[i]);
+  return btoa(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function enablePush() {
+  if (PUSH.busy) return;
+  PUSH.busy = true; PUSH.msg = ''; render();
+  try {
+    const perm = await Notification.requestPermission();
+    PUSH.perm = perm;
+    if (perm !== 'granted') throw new Error('通知が許可されませんでした');
+    const key = await call('getPushKey');
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushKeyBytes(key) });
+    const j = sub.toJSON();
+    const s = S.session;
+    await call('savePush', s.tid, s.pin, s.staff, j.endpoint, (j.keys || {}).p256dh || '', (j.keys || {}).auth || '');
+    PUSH.on = true;
+  } catch (e) {
+    PUSH.msg = errMsg(e);
+    try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e2) {}
+    PUSH.on = false;
+  }
+  PUSH.busy = false; render();
+}
+
+async function disablePush() {
+  if (PUSH.busy) return;
+  PUSH.busy = true; PUSH.msg = ''; render();
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      const s = S.session;
+      try { await call('deletePush', s.tid, s.pin, sub.endpoint); } catch (e) {}
+      await sub.unsubscribe();
+    }
+    PUSH.on = false;
+  } catch (e) { PUSH.msg = errMsg(e); }
+  PUSH.busy = false; render();
+}
+
+/** 新しい注文に気づくための差分。受付の明細が増えたら鳴らす */
+function checkOrders() {
+  const os = (S.day && S.day.orders) || [];
+  const seen = checkOrders.seen = checkOrders.seen || {};
+  // 新しい注文は担当ぶんだけ鳴らす。担当を変えると seen を捨てるので、切り替えれば出し直せる
+  const fresh = [];
+  os.forEach(o => { const k = o.id + '#' + o.no; if (o.state === '受付' && !seen[k]) { seen[k] = 1; if (inMyArea(o.table)) fresh.push(o); } });
+  const byId = [];
+  fresh.forEach(o => { let g = byId.find(x => x.id === o.id); if (!g) byId.push(g = { id: o.id, table: o.table, seat: o.seat, names: [] }); g.names.push(o.name + (o.qty > 1 ? '×' + o.qty : '')); });
+  byId.forEach(g => alertBar('ord:' + g.id, g.table + '番テーブルの' + g.seat + '番シートのプレイヤーに ' + g.names.join('、') + ' を持っていってください。', 'order', 'ord'));
+  // 対応済みになった注文の帯は消す（再通知の帯も同じ注文IDで消す）
+  AL.list.filter(a => a.id.indexOf('ord:') === 0 || a.id.indexOf('again:') === 0).slice().forEach(a => {
+    const id = a.id.indexOf('ord:') === 0 ? a.id.slice(4) : a.id.split(':')[1];
+    if (!os.some(o => o.id === id && o.state === '受付')) closeAlert(a.id);
+  });
+  // 3分以上ほったらかしの受付があれば、もう一度鳴らす
+  // 帯を閉じずに放置している場合もあるので、再通知は別のIDで出す（同じIDだと alertBar が何もしない）
+  // 10分を過ぎたものは担当外でも鳴らす。その階の端末が落ちていても誰かが気づけるようにするため
+  os.filter(o => o.state === '受付' && o.at && minAgo(o.at) >= 3).forEach(o => {
+    const m = minAgo(o.at), mine = inMyArea(o.table);
+    if (!mine && m < 10) return;
+    const r = Math.floor(m / 3), k = 'again:' + o.id + ':' + r;
+    if (seen[k]) return;
+    seen[k] = 1;
+    closeAlert('ord:' + o.id);
+    alertBar('again:' + o.id + ':' + r, o.table + '番テーブルの' + o.seat + '番シートの注文が' + m + '分ほったらかしです。' + (mine ? '' : '（担当外。「全部見る」で出ます）'), 'order', 'ord');
+  });
+}
+function minAgo(hm) {
+  const m = String(hm || '').match(/^(\d{1,2}):(\d{2})$/); if (!m) return 0;
+  const now = new Date(), d = new Date(now); d.setHours(+m[1], +m[2], 0, 0);
+  // 端末の時計がサーバーより少し遅れていると、さっき入った注文が未来の時刻に見える。
+  // そのまま前日扱いにすると「1438分ほったらかし」になって再通知が即座に出るので、少しの未来は0分とみなす
+  if (d > now) { if (d - now <= 5 * 60000) return 0; d.setDate(d.getDate() - 1); }
+  return Math.floor((now - d) / 60000);
+}
+
+function recvHtml() {
+  const d = S.day;
+  if (!d.items.length) return '<div class="card empty">この日の軽食が設定されていません</div>';
+  const groups = [];
+  groupByReceipt(d.items).forEach(x => { const y = groups.find(z => z.recv === x.recv && z.store === x.store); if (y) { y.list.push(...x.list); if (!y.method) y.method = x.method; if (!y.addr) y.addr = x.addr; if (!y.tel) y.tel = x.tel; if (!y.pay) y.pay = x.pay; if (!y.amt) y.amt = x.amt; } else groups.push({ ...x, list: [...x.list] }); });
+  groups.sort((a, b) => toMin(a.recv) - toMin(b.recv));
+  groups.forEach(g => { const es = [...new Set(g.list.map(([it]) => it.exp || ''))]; g.mixed = es.length > 1; g.exp = es.length === 1 ? es[0] : ''; });
+  const nowMin = (() => { const n = new Date(); return md(S.date) === md(S.today) ? n.getHours() * 60 + n.getMinutes() : -1; })();
+  // 受取済みは店舗と受取時刻で記録する。店舗名を onclick に埋めるとクォートやアポストロフィで壊れるので、並び順の番号だけ渡す
+  S.rg = groups.map(g => ({ store: g.store || '', recv: g.recv || '' }));
+  const pr = pendingRecv(), rec = d.received || {};
+  const done = groups.filter((g, i) => recvState(i, pr, rec)).length;
+  return '<div class="notice info">この日の受取予定です。時間・受取方法・受取場所・支払いを確認してください。受け取ったら「受取済みにする」を押してください。</div>' +
+    `<div class="small" style="margin:-4px 0 10px">受取済み ${done} / ${groups.length} 件</div>` +
+    groups.map((g, i) => {
+    const m = methodLabel(g.method);
+    const map = g.addr ? `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(g.addr)}" target="_blank" rel="noopener">地図</a>` : '';
+    const tel = g.tel ? `<a href="tel:${esc(g.tel.replace(/[^\d+]/g, ''))}">${esc(g.tel)}</a>` : '';
+    const past = nowMin >= 0 && g.recv && toMin(g.recv) < nowMin - 30;
+    const r = recvState(i, pr, rec);
+    const box = r
+      ? `<div class="gotbox"><span class="lbl">受取済み${r.wait ? '（送信待ち）' : (r.at ? ' ' + esc(r.at) : '') + (r.by ? '・' + esc(r.by) : '')}</span><button class="undo" ${S.busy ? 'disabled' : ''} onclick="toggleRecv(${i},false)">取消</button></div>`
+      : `<div class="gotbox"><button class="go" ${S.busy ? 'disabled' : ''} onclick="toggleRecv(${i},true)">受取済みにする</button></div>`;
+    return `<div class="rcv ${r ? 'got' : ''} ${past ? 'past' : ''}">
+      <div class="top"><span class="tm">${esc(g.recv || '--:--')}</span><span class="st">${esc(g.store || '店舗未設定')}</span></div>
+      ${m.label ? `<span class="mth ${m.label === '配達' ? 'dlv' : ''}">${esc(m.label)}</span>${m.note ? `<span class="note">${esc(m.note)}</span>` : ''}` : ''}
+      ${g.addr || tel ? `<div class="info">${g.addr ? '住所：' + esc(g.addr) + map : ''}${g.addr && tel ? '<br>' : ''}${tel ? '電話：' + tel : ''}</div>` : ''}
+      <div class="pay"><div class="r"><span>支払方法</span><b class="${g.pay ? '' : 'none'}">${esc(g.pay || '支払い無し')}</b></div><div class="r"><span>支払金額</span><b class="${g.amt ? 'amt' : 'none'}">${esc(g.amt || '支払い無し')}</b></div></div>
+      <div class="its">${g.list.map(([it]) => `<span>${esc(baseName(it.name))} ${it.stock}${g.mixed && it.exp ? `<small>（期限 ${esc(fmtExp(it.exp))}）</small>` : ''}</span>`).join('')}</div>
+      ${g.exp ? `<div class="exp">賞味期限 ${esc(fmtExp(g.exp))}</div>` : ''}
+      ${box}
+    </div>`;
+  }).join('');
+}
+/** 受取済みかどうか。送信待ちのキューを本番の記録より優先する。押した直後から緑にするため */
+function recvState(i, pr, rec) {
+  const x = S.rg && S.rg[i]; if (!x) return null;
+  const key = x.store + '|' + x.recv;
+  if (pr.has(key)) return pr.get(key) ? { wait: true } : null;
+  return rec[key] || null;
+}
+/** 受取済みを付け外しする。i は recvHtml が作った S.rg の番号 */
+async function toggleRecv(i, on) {
+  if (S.busy) return;
+  const x = S.rg && S.rg[i]; if (!x) return;
+  if (!on && !confirm('受取済みを取り消しますか？')) return;
+  const s = S.session, date = S.date;
+  const args = [s.tid, s.pin, date, x.store, x.recv, s.staff, on, Date.now()];
+  S.busy = true; render();
+  try {
+    S.day = await call('markReceived', ...args);
+    S.loadedAt = new Date(); LS.set(dayKey(s.tid, date), S.day);
+    toast(on ? '受取済みにしました' : '受取済みを取り消しました');
+  } catch (e) {
+    if (isNetErr(e)) {
+      enqueue({ fn: 'markReceived', args, kind: 'recv', tid: s.tid, date: date, key: x.store + '|' + x.recv, on: on });
+      toast('通信できないため端末に保存しました。回復後に自動送信します');
+    } else toast(errMsg(e));
+  }
+  S.busy = false; render();
+}
+
+/* --- 期限切れ --- */
+function closeValue(it) {
+  const d = S.draft[S.date] || {};
+  if (d[it.name] !== undefined) return d[it.name];
+  if (it.remain != null) return it.remain;
+  return '';
+}
+function closeHtml() {
+  const d = S.day;
+  if (!d.items.length) return '<div class="card empty">この日の軽食が設定されていません</div>';
+  let h = '';
+  const pend = pendingOut();
+  if (pendingClose()) h += '<div class="notice warn">期限切れ数のデータが送信待ちです。</div>';
+  h += '<div class="notice info">賞味期限切れ時に、期限切れとなる各品目の数を数えて入力してください。在庫切れになった品目は表示されません（期限切れ0として自動で記録されます）。入力した品目だけ送信されます。</div>';
+  const due = dueCount();
+  if (due) h += `<div class="notice warn">賞味期限を過ぎた受取が${due}件あります。赤枠の品目を入力してください。</div>`;
+  if (d.closed) h += `<div class="small" style="margin:-4px 0 10px">最終送信 ${esc(d.closed.at)}（${esc(d.closed.by)}）。送信済みの品目を再送信すると上書きされます。</div>`;
+  const groups = groupByReceipt(d.items).map(g => ({ ...g, st: expStatus(g), list: g.list.filter(([it]) => !it.soldOut && !pend.has(it.name)) })).filter(g => g.list.length);
+  if (!groups.length) h += '<div class="card empty">すべての品目が在庫切れのため、入力は不要です。「期限切れ数を送信」を押してください。</div>';
+  h += groups.map(g => {
+    const head = (g.recv ? esc(g.recv) + ' 受取分' : '受取時間未設定') + (g.store ? '　' + esc(g.store) : '');
+    const badge = g.st.text ? `<span class="badge ${g.st.cls}">${esc(g.st.text)}</span>` : '';
+    return `<h2>${head}${badge}</h2>` + (g.exp ? `<div class="gsub">賞味期限 ${esc(fmtExp(g.exp))}</div>` : '') +
+      `<div class="card ${g.st.cls === 'due' ? 'due' : ''}" style="padding:4px 16px">` + g.list.map(([it, i]) =>
+      `<div class="row"><div class="nm">${esc(baseName(it.name))}<div class="small">在庫数 ${it.stock}${it.remain != null ? '・送信済み' : ''}</div></div>
+       <input type="number" inputmode="numeric" min="0" step="1" placeholder="個数" value="${esc(closeValue(it))}" data-i="${i}" oninput="draftIn(this)"></div>`).join('') + '</div>';
+  }).join('');
+  return h;
+}
+function draftIn(el) { const it = S.day.items[+el.dataset.i]; (S.draft[S.date] = S.draft[S.date] || {})[it.name] = el.value; }
+async function submitClose() {
+  if (S.busy) return;
+  const entries = [], over = [];
+  const pend = pendingOut();
+  let typed = 0, live = 0;
+  for (const it of S.day.items) {
+    if (it.soldOut || pend.has(it.name)) { entries.push({ item: it.name, remain: 0 }); continue; } // 在庫切れは期限切れ0
+    live++;
+    const v = String(closeValue(it)).trim();
+    if (v === '') continue; // 未入力は送信しない
+    if (!/^\d+$/.test(v)) return toast(`「${baseName(it.name)}」の期限切れ数は0以上の整数で入力してください`);
+    if (+v > it.stock) over.push(baseName(it.name));
+    entries.push({ item: it.name, remain: +v }); typed++;
+  }
+  if (live && !typed) return toast('期限切れ数を入力してください');
+  let msg = `${md(S.date)} の期限切れ数を送信します（${typed}品目）。`;
+  if (typed < live) msg += '\n未入力の品目は送信されません。';
+  if (over.length) msg += '\n\n在庫数より多い期限切れ数があります：\n' + over.map(n => '・' + n).join('\n');
+  if (!confirm(msg)) return;
+  const s = S.session, date = S.date;
+  const args = [s.tid, s.pin, date, entries, s.staff, Date.now()];
+  S.busy = true; render();
+  try {
+    S.day = await call('submitClose', ...args); S.loadedAt = new Date(); LS.set(dayKey(s.tid, date), S.day);
+    delete S.draft[date]; toast('送信しました');
+  } catch (e) {
+    if (isNetErr(e)) {
+      enqueue({ fn: 'submitClose', args, kind: 'close', tid: s.tid, date });
+      toast('通信できないため端末に保存しました。回復後に自動送信します');
+    } else toast(errMsg(e));
+  }
+  S.busy = false; render();
+}
+
+/** 赤バナーからの登録。submitClose は送った品目だけ上書きするので、その受取ぶんだけ送れる。
+ * 登録できたら remain が入り、expBars が作り直されてバナーが消える */
+async function submitCloseBar(idxStr) {
+  if (S.busy) return;
+  const pend = pendingOut(), entries = [], over = [];
+  for (const i of idxStr.split(',').map(Number)) {
+    const it = S.day.items[i];
+    if (!it || it.soldOut || pend.has(it.name)) continue;   // 在庫切れにされた品目は送らない
+    const v = String(closeValue(it)).trim();
+    if (v === '') return toast(`「${baseName(it.name)}」の期限切れ数を入れてください`);
+    if (!/^\d+$/.test(v)) return toast(`「${baseName(it.name)}」の期限切れ数は0以上の整数で入力してください`);
+    if (+v > it.stock) over.push(baseName(it.name) + '（在庫' + it.stock + '）');
+    entries.push({ item: it.name, remain: +v });
+  }
+  if (!entries.length) return;
+  // 在庫数を超えるときだけ確かめる。すぐ押せることを優先し、明らかな打ち間違いだけ止める
+  if (over.length && !confirm('在庫数より多い期限切れ数があります：\n' + over.map(n => '・' + n).join('\n') + '\n\nこのまま登録しますか？')) return;
+  const s = S.session, date = S.date;
+  const args = [s.tid, s.pin, date, entries, s.staff, Date.now()];
+  S.busy = true; render();
+  try {
+    S.day = await call('submitClose', ...args); S.loadedAt = new Date(); LS.set(dayKey(s.tid, date), S.day);
+    if (S.draft[date]) entries.forEach(e => { delete S.draft[date][e.item]; });
+    toast('期限切れ数を登録しました');
+  } catch (e) {
+    if (isNetErr(e)) {
+      enqueue({ fn: 'submitClose', args, kind: 'close', tid: s.tid, date });
+      toast('通信できないため端末に保存しました。回復後に自動送信します');
+    } else toast(errMsg(e));
+  }
+  S.busy = false; render();
+}
+
+/* ===== 管理者メニュー ===== */
+function openAdmin() { S.view = 'adminLogin'; render(); }
+async function backToLogin() {
+  S.admin = null; S.form = null; S.view = 'loading'; render();
+  try { const r = await call('getTournaments'); S.tournaments = r.list; S.today = r.today; } catch (e) { toast(netMsg(e)); }
+  S.view = 'login'; render();
+}
+function renderAdminLogin() {
+  hideBar();
+  app.innerHTML = `<div class="header"><h1>管理者メニュー</h1><button class="link" onclick="backToLogin()">戻る</button></div>
+    <div class="card"><label>管理者PIN <button type="button" class="link" style="font-size:13px" onclick="togglePin('adPin',this)">表示</button></label><input id="adPin" type="password" inputmode="numeric" autocomplete="off">
+    <button class="btn" style="margin-top:16px" onclick="adminLogin()">ログイン</button></div>`;
+}
+async function adminLogin() {
+  const pin = normPin(val('adPin')); if (!pin) return toast('管理者PINを入力してください');
+  try { S.admin = { pin, list: await call('adminList', pin) }; S.view = 'adminList'; render(); } catch (e) { toast(netMsg(e)); }
+}
+function renderAdminList() {
+  hideBar();
+  const list = S.admin.list;
+  app.innerHTML = `<div class="header"><h1>イベント設定</h1><button class="link" onclick="backToLogin()">終了</button></div>
+    <button class="btn" onclick="editT(-1)">＋ 新しいイベントを作成</button><div style="margin-top:12px">` +
+    '<div class="small" style="margin-top:8px">「表示」のイベントだけがスタッフのログイン画面に出ます。終わったイベントや準備中のイベントは「非表示」にしてください。</div>' +
+    (list.length ? list.map((t, i) => `<div class="card ${t.active ? '' : 'hiddenT'}"><div class="trow"><div style="font-weight:700">${esc(t.name)}</div>
+      <label class="sw"><input type="checkbox" ${t.active ? 'checked' : ''} onchange="setActive(${i}, this.checked)"><span>${t.active ? '表示' : '非表示'}</span></label></div>
+      <div class="small">スタッフPIN ${esc(t.staffPin)}</div>
+      <div class="small" style="margin-top:6px">${t.days.map(d => md(d.date) + ' ' + d.items.length + '品目').join('　') || '開催日なし'}</div>
+      <div class="btns"><button class="btn-sub" onclick="editT(${i})">編集</button><button class="btn-sub" onclick="copyT(${i})">複製して新規作成</button><button class="btn-sub" onclick="popT(${i})">POP設定</button><button class="btn-sub" onclick="ordT(${i})">注文設定</button>${t.active ? '' : `<button class="btn-sub del" onclick="delT(${i})">削除</button>`}</div></div>`).join('')
+      : '<div class="card empty">イベントが登録されていません</div>') + '</div>';
+}
+async function setActive(i, on) {
+  const t = S.admin.list[i];
+  try { S.admin.list = await call('adminSetActive', S.admin.pin, t.id, on); toast(t.name + 'を' + (on ? '表示' : '非表示') + 'にしました'); }
+  catch (e) { toast(netMsg(e)); }
+  render();
+}
+/**
+ * イベントを消す。**元に戻せない。**
+ * 消す前に、何行消えるかをサーバーに数えさせて見せ、そのうえでイベント名を打たせる。
+ * 表示中のイベントはサーバー側で弾かれるので、ボタン自体も非表示のときだけ出す。
+ */
+async function delT(i) {
+  const t = S.admin.list[i];
+  let c;
+  try { c = await call('adminDeleteCount', S.admin.pin, t.id); }
+  catch (e) { return toast(errMsg(e)); }
+  const LABEL = { '在庫設定': '品目', '在庫切れログ': '在庫切れの記録', '日次残数': '日次の残数',
+    '卓': 'テーブル', '注文': '注文の明細', '受取記録': '受取の記録', 'ドリンク品切れ': 'ドリンクの品切れ' };
+  const nl = String.fromCharCode(10);
+  const lines = Object.keys(c.rows).filter(k => c.rows[k] > 0).map(k => '・' + (LABEL[k] || k) + '　' + c.rows[k] + '行');
+  const what = lines.length
+    ? lines.join(nl) + nl + '・集計シート「残数_' + t.name + '」'
+    : '（記録はありません）';
+  if (!confirm('「' + t.name + '」を消します。' + nl + nl + '次のものが消えます。' + nl + what + nl + nl +
+    'POP設定の写真とドリンクの一覧は全イベント共通なので残ります。' + nl + nl +
+    'これは元に戻せません。続けますか？')) return;
+  const typed = prompt('消すなら、イベント名をそのまま入力してください。' + nl + nl + t.name, '');
+  if (typed == null) return;
+  try {
+    const r = await call('adminDeleteTournament', S.admin.pin, t.id, typed);
+    S.admin.list = r.list;
+    toast('「' + r.name + '」を消しました');
+  } catch (e) { toast(errMsg(e)); }
+  render();
+}
+
+/* ===== 卓上注文の設定（卓・QR・受付の開閉） ===== */
+const ORDER_BASE = 'https://tanakat-design.github.io/keishoku/order.html';
+async function ordT(i) {
+  const t = S.admin.list[i];
+  S.ord = { id: t.id, name: t.name, tables: null, open: false, openNow: false, hoursOk: true, hours: '', token: '', busy: false, spec: null, preview: null };
+  S.view = 'adminOrd'; render();
+  loadQrLib();
+  // 待っている間に別のイベントの注文設定を開いていたら、その画面に前のイベントの内容を入れない
+  const cur = () => S.view === 'adminOrd' && S.ord && S.ord.id === t.id;
+  try { const r = await call('adminTables', S.admin.pin, t.id); if (!cur()) return; S.ord.tables = r.tables; S.ord.open = r.orderOpen; S.ord.openNow = r.openNow; S.ord.hoursOk = r.hoursOk !== false; S.ord.hours = r.orderHours; S.ord.token = r.orderToken; }
+  catch (e) { if (!cur()) return; toast(netMsg(e)); S.ord.tables = []; }
+  render();
+}
+/** 受付時間が「その時刻」を含むか。GAS の inHours_ と同じ規則（28:00＝翌4時） */
+function ordCovers(hours, hm) {
+  const s = String(hours || '').trim();
+  if (!s) return true;                       // 空欄は制限なし
+  const p = s.split('-');
+  if (p.length !== 2) return false;
+  const a = ordHM(p[0]), b = ordHM(p[1]);
+  if (!a || !b) return false;
+  const wrap = a.over === b.over ? a.hm > b.hm : b.over;
+  return wrap ? (hm >= a.hm || hm <= b.hm) : (hm >= a.hm && hm <= b.hm);
+}
+function ordHM(v) {
+  const m = String(v).trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m || +m[1] > 47 || +m[2] > 59) return null;
+  return { hm: String(+m[1] % 24).padStart(2, '0') + ':' + m[2], over: +m[1] >= 24 };
+}
+/** 受付時間を日本語にする。書いた本人が、深夜に止まることに気づけるようにする */
+function ordHoursText(hours) {
+  const s = String(hours || '').trim();
+  if (!s) return '時間の制限なし。受付中なら夜中でも受け付ける。';
+  const p = s.split('-');
+  const a = p.length === 2 && ordHM(p[0]), b = p.length === 2 && ordHM(p[1]);
+  if (!a || !b) return '';
+  const txt = (a.over ? '翌' : '') + a.hm + ' から ' + (b.over ? '翌' : '') + b.hm + ' まで受け付ける。';
+  return txt + (ordCovers(s, '02:00') ? '' : ' <b>0時すぎは受け付けない。</b>深夜も受けるなら <b>10:00-28:00</b> のように24時を超えて書く（28:00＝翌4時）。空にすれば制限なし。');
+}
+// QRはイベントに1枚。卓と席はプレイヤーが選ぶ
+function ordUrl() { return ORDER_BASE + '?t=' + encodeURIComponent(S.ord.id) + '&k=' + encodeURIComponent(S.ord.token); }
+/** QRの画像を作る小さなライブラリを、この画面を開いたときだけ読む。読めなくてもURLは使える */
+function loadQrLib() {
+  if (window.qrcode || loadQrLib.t) return;
+  loadQrLib.t = true;
+  const s = document.createElement('script');
+  s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
+  s.onload = () => render();
+  s.onerror = () => { loadQrLib.failed = true; render(); };
+  document.head.appendChild(s);
+}
+function qrImg(url, size) {
+  if (!window.qrcode) return '';
+  try {
+    const q = qrcode(0, 'M'); q.addData(url); q.make();
+    return q.createImgTag(Math.max(2, Math.round((size || 160) / q.getModuleCount())), 8);
+  } catch (e) { return ''; }
+}
+function renderAdminOrd() {
+  hideBar();
+  const o = S.ord;
+  const tbs = o.tables || [];
+  app.innerHTML = `<div class="header"><h1>注文設定</h1><button class="link" onclick="S.view='adminList';render()">戻る</button></div>
+    <div class="card"><div style="font-weight:700">${esc(o.name)}</div>
+      <div class="small" style="margin-top:4px">注文用QRをテーブルに置くと、プレイヤーが席から軽食を注文できます。注文はスタッフ画面の「注文」タブに出ます。注文は在庫を減らしません。品切れのときは取り消してください。</div>
+      <div class="popctl" style="margin-top:10px">
+        <button class="btn-sub" ${o.busy ? 'disabled' : ''} onclick="ordOpen(${o.open ? 'false' : 'true'})">${o.open ? '受付を停止する' : '受付を開始する'}</button>
+        <span class="small">いまは<b>${o.open ? '受付中' : '停止中'}</b>${o.open && !o.openNow ? '（ただし受付時間外。注文は届きません）' : ''}</span>
+      </div>
+      ${!o.hoursOk ? '<div class="notice warn" style="margin-top:8px">受付時間の書き方が正しくありません。このままでは受付中でも注文が全部弾かれます。<b>10:00-28:00</b> の形で入れ直してください（28:00＝翌4時）。空にすれば制限なしです。</div>' : ''}
+      <div class="popctl" style="margin-top:8px"><span class="small">受付時間</span><input id="ordH" value="${esc(o.hours)}" placeholder="例：10:00-28:00（空なら制限なし）" style="width:220px"><button class="btn-sub" ${o.busy ? 'disabled' : ''} onclick="ordOpen(${o.open})">保存</button></div>
+      ${o.hoursOk ? `<div class="small" style="margin-top:4px">${ordHoursText(o.hours)}</div>` : ''}
+    </div>
+    ${o.token ? `<div class="card"><div style="font-weight:700">注文用QR（このイベントで1枚）</div>
+      <div class="small" style="margin-top:4px">全部のテーブルに同じものを置きます。プレイヤーが読み取ってからテーブル番号と席番号を選びます。</div>
+      ${qrImg(ordUrl(), 200) || (loadQrLib.failed ? '<div class="small" style="margin-top:6px">QRの画像を作れませんでした。下のURLからQRを作ってください。</div>' : '<div class="small" style="margin-top:6px">QRを作っています…</div>')}
+      <div class="popurl" style="margin-top:8px"><input readonly value="${esc(ordUrl())}" onfocus="this.select()"><button class="btn-sub" onclick="copyText('${esc(ordUrl())}')">コピー</button><a class="btn-sub" href="${esc(ordUrl())}" target="_blank" rel="noopener">開く</a></div>
+      <div class="popctl" style="margin-top:8px"><button class="btn-sub" ${o.busy ? 'disabled' : ''} onclick="ordReissue()">QRを作り直す</button></div>
+      <div class="small" style="margin-top:4px">作り直すと、刷ってある古いQRが一斉に使えなくなります。印刷し直しが要ります。</div>
+    </div>` : '<div class="card"><div class="small">「受付を開始する」を押すとQRが出ます。</div></div>'}
+    <div class="card"><div style="font-weight:700">テーブルの設定</div>
+      <div class="small" style="margin-top:4px">使うテーブル番号を書きます。<b>101-110</b> のように範囲で書けます。<b>001-012</b> と書けばゼロ付きのまま作ります。カンマ・空白・改行で区切り、番号でなくても構いません（例：VIP）。</div>
+      <div class="small" style="margin-top:4px">行の頭に <b>B2:</b> のように書くと<b>フロア</b>になります。スタッフ画面の「担当する卓」のボタンがそのまとまりになります。書かなければ卓番号の百の位（100番台・200番台…）でまとまります。</div>
+      <textarea id="ordSpec" rows="4" style="width:100%;margin-top:8px;font-size:15px;padding:8px" placeholder="例：&#10;B2: 100-102, 201-212, 301-314, 401-406&#10;6F: 600-620">${esc(o.spec != null ? o.spec : tblSpecText(tbs))}</textarea>
+      <div class="popctl" style="margin-top:8px"><span class="small">席数</span><input id="ordS2" inputmode="numeric" style="width:70px" value="${tbs.length ? tbs[0].seats : 9}">
+        <button class="btn-sub" ${o.busy ? 'disabled' : ''} onclick="ordPreview()">確認</button>
+        <button class="btn-sub" ${o.busy ? 'disabled' : ''} onclick="ordSetTables()">この内容にする</button></div>
+      ${o.preview ? `<div class="notice info" style="margin-top:8px">${o.preview.length}卓になります。<br>${tblPrevHtml(o.preview)}</div>` : ''}
+      <div class="small" style="margin-top:6px">書いた卓がそのままこのイベントの卓になります。すでにある卓の席数はそのまま残り、書かなかった卓は消えます。</div>
+    </div>
+    <div class="card"><div style="font-weight:700">ドリンクの設定（全イベントで共通）</div>
+      <div class="small" style="margin-top:4px">卓上の注文画面に出すドリンクです。<b>1行に1つ</b>、行の終わりの数字が<b>ドリチケ枚数</b>になります（省略可）。頭に <b>#</b> を付けた行は残したまま隠します。</div>
+      <div class="small" style="margin-top:4px">ここはイベントごとではなく<b>全イベント共通</b>です。直すとほかのイベントにも効きます。イベント中に切れたものは、スタッフ画面の「注文」タブで<b>その日だけ</b>品切れにできます。</div>
+      <textarea id="ordDr" rows="6" style="width:100%;margin-top:8px;font-size:15px;padding:8px" placeholder="例：&#10;コーラ 1&#10;ウーロン茶 1&#10;ハイボール 2&#10;#ホットコーヒー">${esc(o.dspec != null ? o.dspec : (o.drinks || []).map(d => (d.active ? '' : '#') + d.name + (d.price === '' || d.price == null ? '' : ' ' + d.price)).join('\n'))}</textarea>
+      <div class="popctl" style="margin-top:8px"><button class="btn-sub" ${o.busy ? 'disabled' : ''} onclick="ordSetDrinks()">この内容にする</button></div>
+      ${o.drinks == null ? '' : `<div class="small" style="margin-top:6px">いま注文できるのは ${(o.drinks || []).filter(d => d.active).length} 種類です。${(o.drinks || []).filter(d => !d.active).length ? '（ほかに隠してあるものが' + (o.drinks || []).filter(d => !d.active).length + '件）' : ''}</div>`}
+    </div>
+    ${o.tables == null ? '<div class="card empty">読み込み中…</div>' : tbs.length ? `<div class="card"><div style="font-weight:700">登録済みのテーブル（${tbs.length}）</div>
+      <div class="small" style="margin-top:4px">席数が違うテーブルは、ここで直します。</div>
+      ${tbs.map(tb => `<div class="popctl" style="margin-top:8px"><span style="flex:1">${esc(tb.table)}　<span class="small">${tb.floor ? esc(tb.floor) + '　' : ''}${tb.active ? '' : '無効　'}</span></span>
+        <span class="small">席数</span><input id="st_${esc(tb.table)}" inputmode="numeric" style="width:60px" value="${tb.seats}">
+        <button class="btn-sub" ${o.busy ? 'disabled' : ''} onclick="ordSeats('${esc(tb.table)}')">保存</button>
+        <button class="btn-sub" ${o.busy ? 'disabled' : ''} onclick="ordSave('${esc(tb.table)}', ${tb.seats}, ${tb.active ? 'false' : 'true'})">${tb.active ? '無効にする' : '有効にする'}</button></div>`).join('')}
+    </div>` : '<div class="card empty">テーブルが登録されていません</div>'}`;
+}
+/** 応答が返ったとき、まだ同じイベントの注文設定を開いているかを確かめる */
+function ordSame(id) { return S.view === 'adminOrd' && S.ord && S.ord.id === id; }
+async function ordOpen(open) {
+  const h = document.getElementById('ordH'), id = S.ord.id;
+  S.ord.busy = true; render();
+  try { const r = await call('adminOrderOpen', S.admin.pin, id, !!open, h ? h.value.trim() : S.ord.hours); if (!ordSame(id)) return; S.ord.open = r.orderOpen; S.ord.openNow = r.openNow; S.ord.hoursOk = r.hoursOk !== false; S.ord.hours = r.orderHours; S.ord.token = r.orderToken; toast('保存しました'); }
+  catch (e) { if (ordSame(id)) toast(errMsg(e)); }
+  finally { if (ordSame(id)) { S.ord.busy = false; render(); } }
+}
+async function ordSave(table, seats, active) {
+  const tb = table != null ? String(table) : (document.getElementById('ordT') || {}).value;
+  const sv = seats != null ? seats : (document.getElementById('ordS') || {}).value;
+  if (!String(tb || '').trim()) return toast('卓番号を入れてください');
+  const id = S.ord.id;
+  // active を渡さないときは今の状態を変えない（席数だけ直すとき、無効の卓が勝手に有効に戻らないように）
+  const cur = (S.ord.tables || []).filter(x => x.table === String(tb))[0];
+  const act = active === undefined ? (cur ? cur.active : true) : active;
+  S.ord.busy = true; render();
+  try { const r = await call('adminSaveTable', S.admin.pin, id, String(tb).trim(), Number(sv), act === false ? '無効' : '有効', ''); if (!ordSame(id)) return; S.ord.tables = r; toast('保存しました'); }
+  catch (e) { if (ordSame(id)) toast(errMsg(e)); }
+  finally { if (ordSame(id)) { S.ord.busy = false; render(); } }
+}
+async function ordReissue() {
+  if (!confirm('注文用QRを作り直します。刷ってある古いQRは一斉に使えなくなり、印刷し直しが要ります。よろしいですか？')) return;
+  const id = S.ord.id;
+  S.ord.busy = true; render();
+  try { const r = await call('adminOrderToken', S.admin.pin, id); if (!ordSame(id)) return; S.ord.token = r.orderToken; toast('作り直しました。QRを刷り直してください'); }
+  catch (e) { if (ordSame(id)) toast(errMsg(e)); }
+  finally { if (ordSame(id)) { S.ord.busy = false; render(); } }
+}
+function ordSpecValue() { const e = document.getElementById('ordSpec'); return e ? e.value : ''; }
+/** サーバーが返す卓の一覧（[{table, floor}]）を、フロアごとにまとめる。並びは出てきた順 */
+function tblByFloor(list) {
+  const m = new Map();
+  (list || []).forEach(x => {
+    const t = typeof x === 'string' ? x : x.table, f = (typeof x === 'string' ? '' : x.floor) || '';
+    if (!m.has(f)) m.set(f, []);
+    m.get(f).push(t);
+  });
+  return [...m.entries()];
+}
+/** 登録済みの卓から、入力欄に出す文字列を作る。フロアを決めてあれば「B2: 100, 101」の形に戻す */
+function tblSpecText(tbs) {
+  const g = tblByFloor(tbs);
+  if (g.length === 1 && g[0][0] === '') return g[0][1].join(', ');
+  // フロアなしの行は最後に回す（頭に置くと、次の行のフロア名より前にあることが分かりにくい）
+  return g.sort((a, b) => (a[0] ? 0 : 1) - (b[0] ? 0 : 1))
+    .map(([f, t]) => (f ? f + ': ' : '') + t.join(', ')).join('\n');
+}
+/** 「この内容にする」の前に見せる確認用 */
+function tblPrevHtml(list) {
+  return tblByFloor(list).map(([f, t]) => (f ? '<b>' + esc(f) + '</b>（' + t.length + '卓）：' : '') + esc(t.join('、'))).join('<br>');
+}
+/** 書いた内容がどう解釈されるかだけ見る。保存はしない */
+async function ordPreview() {
+  const id = S.ord.id, spec = ordSpecValue();
+  S.ord.spec = spec; S.ord.busy = true; render();
+  try { const r = await call('adminPreviewTables', S.admin.pin, spec); if (!ordSame(id)) return; S.ord.preview = r; }
+  catch (e) { if (ordSame(id)) { S.ord.preview = null; toast(errMsg(e)); } }
+  finally { if (ordSame(id)) { S.ord.busy = false; render(); } }
+}
+/** 卓の一括設定。スタッフ用の ordSet（配達の担当・完了・取消）と名前が衝突していたので別名にしてある */
+async function ordSetTables() {
+  const id = S.ord.id, spec = ordSpecValue(), s = (document.getElementById('ordS2') || {}).value;
+  S.ord.spec = spec;
+  let list;
+  try { list = await call('adminPreviewTables', S.admin.pin, spec); } catch (e) { return toast(errMsg(e)); }
+  // サーバーが古い版だと卓番号の配列、新しい版だと {table, floor} の配列。どちらでも動くようにする
+  const names = (list || []).map(x => (typeof x === 'string' ? x : x.table));
+  const gone = (S.ord.tables || []).filter(t => names.indexOf(t.table) < 0).map(t => t.table);
+  const lines = tblByFloor(list).map(([f, t]) => (f ? f + '（' + t.length + '卓）：' : '') + t.join('、')).join('\n');
+  if (!confirm(names.length + '卓にします。\n\n' + lines + (gone.length ? '\n\n消える卓：' + gone.join('、') : '') + '\n\nよろしいですか？')) return;
+  S.ord.busy = true; render();
+  try { const r = await call('adminSetTables', S.admin.pin, id, spec, Number(s)); if (!ordSame(id)) return; S.ord.tables = r; S.ord.spec = null; S.ord.preview = null; toast('設定しました'); }
+  catch (e) { if (ordSame(id)) toast(errMsg(e)); }
+  finally { if (ordSame(id)) { S.ord.busy = false; render(); } }
+}
+/** ドリンクの一括設定。全イベント共通なので、ほかのイベントにも効くことを確かめてから送る */
+async function ordSetDrinks() {
+  const id = S.ord.id, e = document.getElementById('ordDr'), spec = e ? e.value : '';
+  S.ord.dspec = spec;
+  const lines = spec.split('\n').map(x => x.trim()).filter(Boolean);
+  const live = lines.filter(x => !/^[#＃]/.test(x));
+  if (!confirm('ドリンクを' + live.length + '種類にします。\n\n' + (live.join('\n') || '（なし）') +
+    '\n\nこの一覧は全イベントで共通です。よろしいですか？')) return;
+  S.ord.busy = true; render();
+  try { const r = await call('adminSaveDrinks', S.admin.pin, spec); if (!ordSame(id)) return; S.ord.drinks = r; S.ord.dspec = null; toast('設定しました'); }
+  catch (e2) { if (ordSame(id)) toast(errMsg(e2)); }
+  finally { if (ordSame(id)) { S.ord.busy = false; render(); } }
+}
+/** 1卓だけ席数を変える */
+async function ordSeats(table) {
+  const e = document.getElementById('st_' + table);
+  if (!e) return;
+  await ordSave(table, Number(e.value), undefined);
+}
+
+/* ===== デジタルPOP設定（写真・ドリチケ枚数） ===== */
+const POP_BASE = 'https://tanakat-design.github.io/keishoku/pop.html';
+async function popT(i) {
+  const t = S.admin.list[i];
+  S.pop = { id: t.id, name: t.name, list: null, busy: '', orient: 'h' }; S.view = 'adminPop'; render();
+  try { S.pop.list = await call('adminPopList', S.admin.pin, t.id); } catch (e) { toast(netMsg(e)); S.pop.list = []; }
+  render();
+}
+function popUrl(mode) { return POP_BASE + '?t=' + encodeURIComponent(S.pop.id) + '&mode=' + mode + (S.pop.orient !== 'h' ? '&orient=' + S.pop.orient : ''); }
+function popOrient(o) { S.pop.orient = o; render(); }
+function renderAdminPop() {
+  hideBar();
+  const p = S.pop;
+  const urlRow = (label, mode) => `<div class="small" style="margin-top:8px">${label}</div>
+    <div class="popurl"><input readonly value="${esc(popUrl(mode))}" onfocus="this.select()"><button class="btn-sub" onclick="copyText('${esc(popUrl(mode))}')">コピー</button><a class="btn-sub" href="${esc(popUrl(mode))}" target="_blank" rel="noopener">開く</a></div>`;
+  app.innerHTML = `<div class="header"><h1>POP設定</h1><button class="link" onclick="S.view='adminList';render()">戻る</button></div>
+    <div class="card"><div style="font-weight:700">${esc(p.name)}</div>
+    <div class="small" style="margin-top:4px">会場のモニターでPOPのURLを開くと、在庫のある軽食は写真付き、在庫切れはモノクロで「SOLD OUT」と表示します。30秒ごとに自動更新します。表示の切り替えは画面右下（マウスを乗せると表示）からもできます。</div>
+    <div class="small" style="margin-top:10px">モニターの向き</div>
+    <div class="seg">${[['h', '横'], ['v', '縦'], ['v2', '縦（上下逆）']].map(([o, l]) => `<button class="${p.orient === o ? 'on' : ''}" onclick="popOrient('${o}')">${l}</button>`).join('')}</div>
+    <div class="small" style="margin-top:4px">縦置きのテレビが映像を回転できず横長のまま映す場合も、「縦」で画面を90°回して表示します。上下が逆になるときは「縦（上下逆）」を選びます。</div>
+    ${urlRow('販売中の品目のみ（受取済み・賞味期限内）', 'now')}${urlRow('当日の全品目（受取前は「○:○○から販売」）', 'all')}</div>
+    <div class="card"><div style="font-weight:700">写真とドリチケ枚数</div>
+    <div class="small" style="margin-top:4px">品目名ごとに登録します。同じ品目名なら、他のイベントでもそのまま使われます。写真は自動で縮小して保存します。POPには「ドリチケ◯枚」と表示します。</div>
+    ${p.list && p.list.length ? bulkHtml() : ''}
+    ${p.list == null ? '<div class="empty">読み込み中…</div>' : p.list.length ? p.list.map((it, k) => `<div class="poprow">
+      <div class="popimg">${it.img ? `<img src="${it.img}" alt="">` : '<span>写真なし</span>'}</div>
+      <div class="popbody"><div style="font-weight:700">${esc(it.name)}</div>
+        <div class="popctl"><span>ドリチケ</span><input id="pp${k}" inputmode="numeric" value="${esc(it.price)}" placeholder="枚数"><span>枚</span><button class="btn-sub" ${p.busy ? 'disabled' : ''} onclick="popSavePrice(${k})">保存</button></div>
+        <div class="popctl"><label class="btn-sub filebtn">${it.img ? '写真を変更' : '写真を選ぶ'}<input type="file" accept="image/*" onchange="popPhoto(${k}, this)"></label>${it.img ? `<button class="btn-sub" ${p.busy ? 'disabled' : ''} onclick="popDelPhoto(${k})">写真を削除</button>` : ''}</div>
+        ${p.busy === it.name ? '<div class="small">保存中…</div>' : ''}</div></div>`).join('') : '<div class="empty">このイベントには品目がありません</div>'}</div>`;
+}
+function copyText(t) {
+  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('コピーしました'), () => toast('長押しでコピーしてください'));
+}
+/* ---- 写真の一括登録：複数枚選び、ファイル名から品目を自動で割り当てる ---- */
+const normName = s => String(s || '').normalize('NFKC').toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[\s_\-・･()（）\[\]【】「」]/g, '');
+function guessItem(fname) {
+  const f = normName(fname), names = S.pop.list.map(x => normName(x.name));
+  let k = names.indexOf(f); if (k >= 0) return k;
+  let best = -1, len = 0, tie = false;
+  names.forEach((n, i) => { if (n && (f.includes(n) || n.includes(f)) && f) { if (n.length > len) { best = i; len = n.length; tie = false; } else if (n.length === len) tie = true; } });
+  return tie ? -1 : best;
+}
+async function popBulkPick(input) {
+  const files = [...(input.files || [])]; input.value = ''; if (!files.length) return;
+  const p = S.pop; p.bulk = p.bulk || []; p.bulkMsg = '写真を読み込み中…'; render();
+  for (const f of files) {
+    try { p.bulk.push({ fname: f.name, img: await shrinkImage(f), k: guessItem(f.name) }); } catch (e) { toast(f.name + '：' + (e.message || '読み込めませんでした')); }
+    p.bulkMsg = `写真を読み込み中…（${p.bulk.length}/${files.length}）`; render();
+  }
+  p.bulkMsg = ''; render();
+}
+function bulkSet(i, v) { S.pop.bulk[i].k = Number(v); render(); }
+function bulkDel(i) { S.pop.bulk.splice(i, 1); if (!S.pop.bulk.length) S.pop.bulk = null; render(); }
+function bulkCancel() { S.pop.bulk = null; render(); }
+async function bulkSave() {
+  const p = S.pop, todo = p.bulk.filter(b => b.k >= 0);
+  if (!todo.length) return toast('品目を割り当ててください');
+  p.list.forEach((x, i) => { const e = document.getElementById('pp' + i); if (e) x.price = e.value; });
+  let n = 0;
+  for (const b of todo) {
+    const it = p.list[b.k]; p.bulkMsg = `登録中…（${++n}/${todo.length}）`; render();
+    try { const r = await call('adminPopSave', S.admin.pin, it.name, it.price, b.img); p.list[b.k] = { name: r.name, price: r.price, img: r.img }; b.done = true; }
+    catch (e) { toast(it.name + '：' + netMsg(e)); }
+  }
+  p.bulk = p.bulk.filter(b => !b.done); if (!p.bulk.length) p.bulk = null;
+  p.bulkMsg = ''; toast(`${todo.length - (p.bulk ? p.bulk.filter(b => b.k >= 0).length : 0)}枚登録しました`); render();
+}
+function bulkHtml() {
+  const p = S.pop, b = p.bulk || [];
+  const cnt = {}; b.forEach(x => { if (x.k >= 0) cnt[x.k] = (cnt[x.k] || 0) + 1; });
+  const assigned = b.filter(x => x.k >= 0).length;
+  return `<div class="bulk"><label class="btn filebtn" style="display:block;text-align:center;box-sizing:border-box">写真をまとめて選ぶ<input type="file" accept="image/*" multiple onchange="popBulkPick(this)" ${p.bulkMsg ? 'disabled' : ''}></label>
+    <div class="small" style="margin-top:6px">ファイル名を品目名にしておくと自動で割り当てます（例：「おにぎり 高菜.jpg」）。合わないものは一覧で品目を選びます。</div>
+    ${p.bulkMsg ? `<div class="small" style="margin-top:6px;font-weight:700">${esc(p.bulkMsg)}</div>` : ''}
+    ${b.length ? `<div class="bulklist">${b.map((x, i) => `<div class="bulkrow">
+      <div class="popimg"><img src="${x.img}" alt=""></div>
+      <div class="popbody"><div class="small" style="word-break:break-all">${esc(x.fname)}</div>
+        <select onchange="bulkSet(${i}, this.value)"><option value="-1">（品目を選ぶ）</option>${p.list.map((it, k) => `<option value="${k}" ${x.k === k ? 'selected' : ''}>${esc(it.name)}${it.img ? '（写真あり→差し替え）' : ''}</option>`).join('')}</select>
+        ${x.k >= 0 && cnt[x.k] > 1 ? '<div class="small" style="color:#b3261e">同じ品目に複数の写真が割り当てられています（後の写真が残ります）</div>' : ''}
+        <button class="link" onclick="bulkDel(${i})">この写真を外す</button></div></div>`).join('')}</div>
+      <div class="popctl" style="margin-top:8px"><button class="btn" style="flex:2" ${p.bulkMsg || !assigned ? 'disabled' : ''} onclick="bulkSave()">割り当てた${assigned}枚を登録</button><button class="btn-sub" ${p.bulkMsg ? 'disabled' : ''} onclick="bulkCancel()">やめる</button></div>` : ''}</div>`;
+}
+async function popSave(k, img) {
+  const it = S.pop.list[k];
+  const el = document.getElementById('pp' + k), price = el ? el.value : it.price;
+  S.pop.list.forEach((x, i) => { const e = document.getElementById('pp' + i); if (e && i !== k) x.price = e.value; }); // 他の行の入力途中の枚数を残す
+  S.pop.busy = it.name; render();
+  try { const r = await call('adminPopSave', S.admin.pin, it.name, price, img); S.pop.list[k] = { name: r.name, price: r.price, img: r.img }; toast('保存しました'); }
+  catch (e) { toast(netMsg(e)); }
+  S.pop.busy = ''; render();
+}
+function popSavePrice(k) { popSave(k, null); }
+function popDelPhoto(k) { if (confirm('写真を削除しますか？')) popSave(k, ''); }
+async function popPhoto(k, input) {
+  const f = input.files && input.files[0]; if (!f) return;
+  try { popSave(k, await shrinkImage(f)); } catch (e) { toast(e.message || '写真を読み込めませんでした'); }
+}
+/** 写真を4:3に切り抜いて縮小し、data URL（JPEG）にする。スプレッドシートの1セルに収まる大きさまで画質を下げる */
+function shrinkImage(file) {
+  return new Promise((ok, ng) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const sw = img.naturalWidth, sh = img.naturalHeight, r = 4 / 3;
+      let cw = sw, ch = sw / r; if (ch > sh) { ch = sh; cw = sh * r; }
+      const sx = (sw - cw) / 2, sy = (sh - ch) / 2;
+      for (const w of [480, 400, 320]) {
+        const c = document.createElement('canvas'); c.width = w; c.height = Math.round(w / r);
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(img, sx, sy, cw, ch, 0, 0, c.width, c.height);
+        for (const q of [0.8, 0.7, 0.6, 0.5]) { const d = c.toDataURL('image/jpeg', q); if (d.length < 48000) return ok(d); }
+      }
+      ng(new Error('写真を十分に小さくできませんでした'));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); ng(new Error('写真を読み込めませんでした')); };
+    img.src = url;
+  });
+}
+/* 管理画面は「受取（店舗×受取時間×賞味期限）」単位で品目をまとめて編集する */
+function newGroup() { return { store: '', recv: '', exp: '', method: '', addr: '', tel: '', pay: '', amt: '', items: [{ name: '', stock: '' }] }; }
+function toForm(t) {
+  return { id: t.id, name: t.name, staffPin: t.staffPin, active: t.active, days: t.days.map(d => {
+    const groups = [];
+    d.items.forEach(it => {
+      const recv = it.recv || slotOf(it.name), exp = String(it.exp || '').replace(' ', 'T'), store = it.store || '';
+      // 支払いもまとめの条件に入れる。違う支払いの行を1つにすると、保存し直したときに片方が消える
+      const pay = it.pay || '', amt = it.amt || '';
+      let g = groups.find(x => x.store === store && x.recv === recv && x.exp === exp && x.pay === pay && x.amt === amt);
+      if (!g) groups.push(g = { store, recv, exp, method: it.method || '', addr: it.addr || '', tel: it.tel || '', pay, amt, items: [] });
+      const nm = recv && String(it.name).endsWith('（' + recv + '）') ? it.name.slice(0, -(recv.length + 2)) : it.name;
+      g.items.push({ name: nm, stock: it.stock });
+    });
+    return { date: d.date, groups: groups.length ? groups : [newGroup()] };
+  }) };
+}
+function fromForm(f) {
+  return { id: f.id, name: f.name, staffPin: f.staffPin, active: f.active, days: f.days.map(d => {
+    const flat = [];
+    d.groups.forEach(g => g.items.forEach(it => { if (String(it.name).trim() || String(it.stock).trim()) flat.push({ base: String(it.name).trim(), stock: it.stock, store: g.store.trim(), recv: g.recv, exp: g.exp, method: String(g.method || '').trim(), addr: String(g.addr || '').trim(), tel: String(g.tel || '').trim(), pay: String(g.pay || '').trim(), amt: String(g.amt || '').trim() }); }));
+    const cnt = k => flat.filter(x => k(x)).length;
+    flat.forEach(x => {
+      let n = x.base;
+      if (cnt(y => y.base === x.base) > 1) {
+        if (cnt(y => y.base === x.base && y.recv === x.recv) > 1 && x.store) n += '（' + x.store + '）';
+        if (x.recv) n += '（' + x.recv + '）';
+      }
+      x.name = n;
+    });
+    // 同じ受取で品目別に賞味期限が違い、なお重複する場合は期限時刻を付ける
+    flat.forEach(x => { if (flat.filter(y => y.name === x.name).length > 1 && x.exp) x.name += '（' + fmtExp(x.exp) + '期限）'; });
+    return { date: d.date, items: flat.map(x => ({ name: x.name, stock: x.stock, store: x.store, recv: x.recv, exp: x.exp, method: x.method, addr: x.addr, tel: x.tel, pay: x.pay, amt: x.amt })) };
+  }) };
+}
+function editT(i) {
+  S.form = i < 0 ? { id: '', name: '', staffPin: '', active: true, days: [{ date: S.today || '', groups: [newGroup()] }] } : toForm(clone(S.admin.list[i]));
+  S.view = 'adminEdit'; render();
+}
+function copyT(i) { const f = toForm(clone(S.admin.list[i])); f.id = ''; f.name += '（コピー）'; S.form = f; S.view = 'adminEdit'; render(); }
+function cancelEdit() { if (!confirm('編集内容を破棄しますか？')) return; S.form = null; S.view = 'adminList'; render(); }
+function renderAdminEdit() {
+  const f = S.form;
+  app.innerHTML = `<div class="header"><h1>${f.id ? 'イベントを編集' : '新しいイベント'}</h1><button class="link" onclick="cancelEdit()">キャンセル</button></div>
+    <div class="card"><label>イベント名</label><input id="fName" value="${esc(f.name)}" placeholder="例：JOPT 2026 Fukuoka #01">
+    <label>スタッフPIN（数字4〜8桁）</label><input id="fPin" inputmode="numeric" value="${esc(f.staffPin)}">
+    <label class="check"><input type="checkbox" id="fActive" ${f.active ? 'checked' : ''}>表示する（スタッフのログイン画面に出す）</label></div>
+    <div class="card"><div style="font-weight:700">軽食シートから取り込み</div>
+    <div class="small" style="margin-top:4px">「軽食」シートのCSVファイルを選ぶと、全開催日の軽食リストを一括作成します。シートをコピーして下の欄に貼り付けても取り込めます。店舗・受取時間と、店名の下（B列）の受取方法（「配達」「店舗受け取り」など）・電話番号・「住所：〜」の行をシートから読み取ります。各店舗の「計」の行の下に、品目名の欄へ「賞味期限」、個数の欄へ時刻（例：15:00、日をまたぐ場合は 10/31 9:00、その日の終わりまでなら「当日中」）を書くと賞味期限も取り込みます。一部の品目だけ期限が違う場合は、品目名の欄へ「賞味期限（高菜）」のように品目名を付けた行を追加します。日付の左に「受け取り時間」（2行目に初日・朝・夜・最終日などの見出し）と「賞味期限」の列がある形式にも対応します。店舗の行の受取時間・賞味期限（8時間・当日中など）を読み取り、賞味期限の列の2行目以降に「クリームパンのみ当日中」と書くとその品目だけ別の期限になります。「Total」の行より下は読み取りません。同様に「受取」行で店舗ごとの受取時間を上書きできます。</div>
+    <label class="check" style="margin-top:10px"><input type="checkbox" id="fSplit" checked>受取時間帯ごとに分ける（例：めんまよ（10:30）／めんまよ（18:00））。外すと同じ日の受取枠を合算します。</label>
+    <label>シートに賞味期限がない受取の賞味期限（受取時刻から何時間後か。空欄なら取り込み後に個別入力）</label><input id="fExpH" type="number" inputmode="decimal" min="0" step="0.5" placeholder="例：5">
+    <label class="btn" style="display:block;text-align:center;margin-top:10px;padding:12px;border-radius:10px;cursor:pointer;color:#fff;font-size:16px;font-weight:600">CSVファイルを選んで取り込む<input type="file" accept=".csv,text/csv,.tsv,.txt" style="display:none" onchange="importFile(this)"></label>
+    <textarea id="fImport" rows="3" placeholder="またはここに貼り付け"></textarea>
+    <button class="btn-sub" style="width:100%;margin-top:8px" onclick="importSheet()">貼り付けた内容を取り込む</button>
+    <div class="small" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">イベントの途中でCSVを入れ直すと品目名が変わり、それまでの在庫切れログと紐付かなくなります。支払いだけを入れたいときはこちらを使ってください。品目・在庫数・受取時間・賞味期限は変えません。</div>
+    <label class="btn-sub" style="display:block;text-align:center;margin-top:8px;padding:12px;border-radius:10px;cursor:pointer;font-size:15px;font-weight:600">CSVから支払いだけ取り込む<input type="file" accept=".csv,text/csv,.tsv,.txt" style="display:none" onchange="importFile(this,true)"></label>
+    <button class="btn-sub" style="width:100%;margin-top:8px" onclick="importSheet(true)">貼り付けた内容から支払いだけ取り込む</button></div>
+    <h2>開催日ごとの受取・品目・在庫数</h2>` +
+    f.days.map((d, di) => `<div class="card" data-di="${di}">
+      <div class="irow" style="margin-top:0"><input type="date" class="dDate" value="${esc(d.date)}" style="flex:1;min-width:0"><button class="btn-sub" onclick="fAct('delDay',${di})">日を削除</button></div>` +
+      d.groups.map((g, gi) => `<div class="grp" data-gi="${gi}">
+        <div class="ghead">
+          <div class="full"><label>店舗</label><input class="gStore" value="${esc(g.store)}" placeholder="例：ごりちゃん"></div>
+          <div><label>受取時間</label><input class="gRecv" type="time" value="${esc(g.recv)}"></div>
+          <div><label>賞味期限</label><input class="gExp" type="datetime-local" value="${esc(g.exp)}"></div>
+          <div class="full"><label>受取方法</label><input class="gMethod" value="${esc(g.method)}" placeholder="例：店舗受け取り／配達"></div>
+          <div class="full"><label>住所（店舗受取の場合）</label><input class="gAddr" value="${esc(g.addr)}" placeholder="例：大阪市北区中崎1-2-3"></div>
+          <div class="full"><label>電話</label><input class="gTel" type="tel" value="${esc(g.tel)}" placeholder="例：06-1234-5678"></div>
+          <div><label>支払方法</label><input class="gPay" value="${esc(g.pay || '')}" placeholder="例：請求書払い"></div>
+          <div><label>支払金額</label><input class="gAmt" value="${esc(g.amt || '')}" placeholder="例：38,000円"></div>
+        </div>
+        <div class="small" style="margin-top:10px">品目名 ／ 在庫数</div>` +
+        g.items.map((it, ii) => `<div class="irow"><input class="iname" value="${esc(it.name)}" placeholder="品目名"><input class="istock" type="number" inputmode="numeric" min="0" step="1" value="${esc(it.stock)}" placeholder="在庫数"><button class="btn-sub" onclick="fAct('delItem',${di},${gi},${ii})">×</button></div>`).join('') +
+        `<div class="btns"><button class="btn-sub" onclick="fAct('addItem',${di},${gi})">＋ 品目を追加</button><button class="btn-sub" onclick="fAct('delGroup',${di},${gi})">受取を削除</button></div></div>`).join('') +
+      `<div class="btns"><button class="btn-sub" onclick="fAct('addGroup',${di})">＋ 受取を追加</button>${di > 0 ? `<button class="btn-sub" onclick="fAct('copyPrev',${di})">前日の内容をコピー</button>` : ''}</div></div>`).join('') +
+    '<button class="btn-sub" style="width:100%" onclick="fAct(\'addDay\')">＋ 開催日を追加</button>';
+  showBar(`<button class="btn" ${S.busy ? 'disabled' : ''} onclick="saveT()">保存</button>`);
+}
+function readForm() {
+  const f = S.form;
+  f.name = val('fName'); f.staffPin = val('fPin'); f.active = document.getElementById('fActive').checked;
+  f.days = [...document.querySelectorAll('[data-di]')].map(el => ({
+    date: el.querySelector('.dDate').value,
+    groups: [...el.querySelectorAll('[data-gi]')].map(g => ({
+      store: g.querySelector('.gStore').value, recv: g.querySelector('.gRecv').value, exp: g.querySelector('.gExp').value,
+      method: g.querySelector('.gMethod').value, addr: g.querySelector('.gAddr').value, tel: g.querySelector('.gTel').value,
+      pay: g.querySelector('.gPay').value, amt: g.querySelector('.gAmt').value,
+      items: [...g.querySelectorAll('.irow')].map(r => ({ name: r.querySelector('.iname').value, stock: r.querySelector('.istock').value })),
+    })),
+  }));
+}
+/** 前日の内容をコピーするとき、賞味期限の日付を開催日の差だけずらす */
+function shiftExp(exp, from, to) {
+  const d = parseExp(exp); if (!d || !from || !to) return exp;
+  const diff = Math.round((new Date(to + 'T00:00:00') - new Date(from + 'T00:00:00')) / 864e5);
+  d.setDate(d.getDate() + diff);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + 'T' + hhmm(d);
+}
+function copyGroups(src, from, to) { return clone(src).map(g => ({ ...g, exp: shiftExp(g.exp, from, to) })); }
+function fAct(a, di, gi, ii) {
+  readForm();
+  const days = S.form.days;
+  if (a === 'addItem') days[di].groups[gi].items.push({ name: '', stock: '' });
+  if (a === 'delItem') { const it = days[di].groups[gi].items; it.splice(ii, 1); if (!it.length) it.push({ name: '', stock: '' }); }
+  if (a === 'addGroup') days[di].groups.push(newGroup());
+  if (a === 'delGroup') { if (!confirm('この受取を削除しますか？')) return; days[di].groups.splice(gi, 1); if (!days[di].groups.length) days[di].groups.push(newGroup()); }
+  if (a === 'copyPrev') days[di].groups = copyGroups(days[di - 1].groups, days[di - 1].date, days[di].date);
+  if (a === 'delDay') { if (days.length === 1) return toast('開催日は1日以上必要です'); if (!confirm('この開催日を削除しますか？')) return; days.splice(di, 1); }
+  if (a === 'addDay') { const last = days[days.length - 1]; const date = last && last.date ? addDays(last.date, 1) : (S.today || ''); days.push({ date, groups: last ? copyGroups(last.groups, last.date, date) : [newGroup()] }); }
+  render();
+}
+async function saveT() {
+  if (S.busy) return;
+  readForm(); S.busy = true; render();
+  try { S.admin.list = await call('adminSave', S.admin.pin, fromForm(S.form)); S.form = null; S.view = 'adminList'; toast('保存しました'); }
+  catch (e) { toast(netMsg(e)); }
+  S.busy = false; render();
+}
+
+/* ===== 軽食シート（CSV／コピー貼り付け）の取り込み ===== */
+function parseTable(text) {
+  const first = text.split(/\r?\n/)[0] || '';
+  const delim = first.split('\t').length > first.split(',').length ? '\t' : ',';
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"' && cell === '') q = true;
+    else if (c === delim) { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows.map(r => r.map(c => String(c).trim()));
+}
+function mdToIso(md, today) {
+  const [m, d] = md.split('/').map(Number);
+  const base = today ? new Date(today + 'T00:00:00') : new Date();
+  let y = base.getFullYear();
+  if (new Date(y, m - 1, d) - base < -120 * 864e5) y++;
+  return y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+}
+/* 時刻・日時の読み取り（CSVの「9:45」「15:00:00」「10/31 9:00」「2026/10/31 9:00」など） */
+// 全角を半角に直す。スプレッドシートには「１７：００」「〈ＭＥＭＯ〉」のように全角で入っていることがある
+function toHalf(v) { return String(v == null ? '' : v).replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/　/g, ' '); }
+function parseHM(v) {
+  const m = toHalf(v).trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  return m && +m[1] < 24 ? String(+m[1]).padStart(2, '0') + ':' + m[2] : '';
+}
+function parseExpCell(v, date, recv, today) {
+  const t = toHalf(v).trim();
+  if (/^(当日|本日|その日)(中|いっぱい)?$/.test(t)) return date + 'T23:59';
+  if (/^(翌日|次の日)(中|いっぱい)?$/.test(t)) return addDays(date, 1) + 'T23:59';
+  let m = t.match(/^(?:(\d{4})[\/-])?(\d{1,2})[\/-](\d{1,2})\s+(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (m) {
+    const d = m[1] ? m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0') : mdToIso(m[2] + '/' + m[3], today);
+    return d + 'T' + m[4].padStart(2, '0') + ':' + m[5];
+  }
+  const hm = parseHM(t);
+  if (hm) { const d = recv && toMin(hm) < toMin(recv) ? addDays(date, 1) : date; return d + 'T' + hm; } // 受取より前の時刻は翌日
+  m = t.match(/^\+?(\d+(?:\.\d+)?)\s*(?:h|時間)$/i);
+  if (m && recv) return expAfter(date, recv, +m[1]);
+  return null;
+}
+function expAfter(date, recv, h) {
+  const d = new Date(date + 'T' + recv + ':00'); d.setMinutes(d.getMinutes() + Math.round(h * 60));
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + 'T' + hhmm(d);
+}
+function importKeishoku(text, today, split, expH) {
+  const rows = parseTable(text);
+  const isMd = s => /^\d{1,2}\/\d{1,2}$/.test(s || '');
+  const isMemoLabel = s => /メモ|memo|備考/i.test(toHalf(s)); // 〈MEMO〉〈ＭＥＭＯ〉列を受取枠として読まない
+  const hi = rows.findIndex(r => r.some(isMd));
+  if (hi < 0) throw new Error('日付の行（例：10/29）が見つかりません');
+  const hdr = rows[hi], times = rows[hi + 1] || [];
+  const width = Math.max(...rows.map(r => r.length));
+  const firstDate = hdr.findIndex(isMd);
+  // 日付より左の列：受取時間の列（2行目の「初日／朝／夜／最終日」などの見出し）と店舗ごとの賞味期限の列
+  const labelCol = {}; let expCol = -1;
+  for (let c = 0; c < firstDate; c++) {
+    const lb = String(times[c] || '').replace(/\s+/g, '');
+    if (lb && !parseHM(lb)) labelCol[lb] = c;
+    if (/賞味|消費|期限/.test(hdr[c] || '')) expCol = c;
+  }
+  // 受取枠：日付の列、2行目に時刻がある列、2行目に見出し（朝・夜など）がある列
+  const slots = []; let cur = null;
+  for (let c = firstDate; c < width; c++) {
+    if (isMd(hdr[c])) cur = hdr[c];
+    const lb = String(times[c] || '').replace(/\s+/g, '');
+    if (cur && (isMd(hdr[c]) || (lb && !isMemoLabel(lb)))) slots.push({ col: c, date: mdToIso(cur, today), time: parseHM(lb), label: parseHM(lb) ? '' : lb });
+  }
+  const shortStore = s => s.replace(/[（(][^）)]*[）)]/g, '').trim() || s;
+  const inParen = s => { const m = s.match(/[（(]([^）)]*)[）)]/); return m && !/新規/.test(m[1]) ? m[1] : shortStore(s); };
+  const isRecvLabel = s => /^受取(時間|時刻)?$|^受け取り(時間)?$/.test(s);
+  const isExpLabel = s => /^(賞味|消費)?期限$/.test(s);
+  // 受取枠の列に並ぶ「支払い方法」「支払金額」行。金額は「７，４８０円」のように全角で入ることがある
+  const isPayLabel = s => /^支払い?方法$/.test(s);
+  const isAmtLabel = s => /^支払い?(金額|額)$/.test(s);
+  const expTargets = s => { const m = s.match(/^(?:賞味|消費)?期限[（(:：](.+?)[）)]?$/); return m ? m[1].split(/[、,・\/／]/).map(x => x.trim()).filter(Boolean) : null; };
+  // 店舗×受取枠（列）ごとに集計する
+  const cells = new Map(); let store = null; const bad = [];
+  const stInfo = {}; // 店舗ごとの受取時間（見出し→時刻）・賞味期限（G列など）・品目別の期限メモ
+  const info = {}; // 店舗ごとの受取方法・住所・電話（店名の下のB列）
+  const isTel = t => /^0\d{1,4}-?\d{1,4}-?\d{3,4}$/.test(t.replace(/[\s（）()]/g, ''));
+  const cellOf = (st, s) => { const k = st + '\u0000' + s.col; if (!cells.has(k)) { const si = stInfo[st] || {}; cells.set(k, { rawStore: st, date: s.date, recv: s.time || (si.times || {})[s.label] || '', label: s.label, expRaw: '', itemExp: {}, pay: '', amt: '', items: [] }); } return cells.get(k); };
+  const noteRe = /^(.+?)(?:のみ|だけ)?(?:は|[:：]|\s)*(当日中?|本日中|その日中|\d+(?:\.\d+)?\s*時間|(?:\d{1,2}[\/／]\d{1,2}\s+)?\d{1,2}[:：]\d{2}(?::\d{2})?)$/;
+  // 店名の下に続く行（受取方法・住所・電話・支払い）は新しい店舗ではない
+  const isInfoLine = b => /^(住所|所在地|受取場所|受け?取り場所)\s*[:：]/.test(b) || isTel(b)
+    || /払い|支払|決済|請求|カード|現金|振込/.test(b)
+    || /配達|デリバリー|配送|出前|店舗|受け?取|テイクアウト|持ち帰/.test(b);
+  const isTotalLabel = s => /^(小計|合計|総計|計)$/.test(s);
+  // 「計」の行で店舗ブロックが終わる。次にB列に名前が出てきたら、それは新しい店舗である
+  let blockEnd = false;
+  const setStore = (name, r) => {
+    store = name;
+    const t = {}; Object.entries(labelCol).forEach(([lb, c]) => { const hm = parseHM(r[c]); if (hm) t[lb] = hm; });
+    stInfo[store] = { times: t, exp: expCol >= 0 ? String(r[expCol] || '').trim() : '', notes: [] };
+    blockEnd = false;
+  };
+  for (let i = hi + 1; i < rows.length; i++) {
+    const r = rows[i];
+    if (r.some(c => /^total$/i.test(c))) break; // 「Total」行より下はメモ欄として読まない
+    // 「計」「合計」の行。品目として取り込まない（数量だけの列から警告も出さない）
+    if (slots.some(s => isTotalLabel((r[s.col] || '').replace(/\s+/g, '')))) { blockEnd = true; continue; }
+    const b0 = (r[1] || '').replace(/　/g, ' ').trim();
+    const hasItem = slots.some(s => (r[s.col] || '').trim() && /^\d+$/.test(String(r[s.col + 1] || '').replace(/[,\s]/g, '')));
+    if (/^(TRUE|FALSE)$/i.test(r[0] || '') && r[1]) setStore(r[1], r);
+    // A列にチェック欄が無く、店名をB列にそのまま書く形式。品目と数量が並んでいる行だけを店名行と見る
+    else if (b0 && b0 !== store && !/^(TRUE|FALSE)$/i.test(b0) && (blockEnd || (!isInfoLine(b0) && hasItem))) setStore(b0, r);
+    else if (store && expCol >= 0 && String(r[expCol] || '').trim()) {
+      // 2行目以降の賞味期限欄：「クリームパンのみ当日中」など品目別の期限
+      const m = String(r[expCol]).replace(/\u3000/g, ' ').trim().match(noteRe);
+      if (m) stInfo[store].notes.push({ names: m[1].split(/[、,・\/／]/).map(x => x.replace(/\s+/g, '')).filter(Boolean), raw: m[2] });
+      else bad.push(shortStore(store) + ' 賞味期限欄「' + r[expCol] + '」');
+    }
+    if (!store) continue;
+    const b = (r[1] || '').replace(/\u3000/g, ' ').trim();
+    if (b && b !== store) {
+      const st = info[store] = info[store] || { method: '', addr: '', tel: '', pay: '' };
+      const am = b.match(/^(?:住所|所在地|受取場所|受け取り場所)\s*[:：]?\s*(.+)$/);
+      if (am) st.addr = am[1].trim();
+      else if (isTel(b)) st.tel = b;
+      // B列にも支払い方法が書いてある（「13日カード払い」「請求書払い」「支払い済み」など）。受取枠の行が無いときの控えに使う
+      else if (/払い|支払|決済|請求|カード|現金|振込/.test(b) && !st.pay) st.pay = b;
+      else if (/配達|デリバリー|配送|出前|店舗|受け?取|テイクアウト|持ち帰/.test(b) && !st.method) st.method = b;
+    }
+    slots.forEach(s => {
+      const name = (r[s.col] || '').replace(/\s+/g, ''), raw = String(r[s.col + 1] || '').trim();
+      if (!name) {
+        // 数量だけあって品目名が空の行。黙って捨てるとその店舗がまるごと消える
+        const q = raw.replace(/,/g, '');
+        if (/^\d+$/.test(q) && +q > 0) {
+          const w = md(s.date) + ' ' + shortStore(store) + ' 品目名が空なのに数量「' + raw + '」がある';
+          if (!bad.includes(w)) bad.push(w);
+        }
+        return;
+      }
+      if (isRecvLabel(name)) { if (!raw) return; const hm = parseHM(raw); if (hm) cellOf(store, s).recv = hm; else bad.push(md(s.date) + ' ' + shortStore(store) + ' 受取「' + raw + '」'); return; }
+      if (isExpLabel(name)) { if (raw) cellOf(store, s).expRaw = raw; return; }
+      if (isPayLabel(name)) { if (raw) cellOf(store, s).pay = raw; return; }
+      if (isAmtLabel(name)) { if (raw) cellOf(store, s).amt = toHalf(raw).trim(); return; }
+      const tg = expTargets(name);
+      if (tg) { if (raw) tg.forEach(x => { cellOf(store, s).itemExp[x] = raw; }); return; }
+      const qty = raw.replace(/,/g, '');
+      if (isTotalLabel(name) || /^total$/i.test(name) || !/^\d+$/.test(qty) || +qty <= 0) return;
+      const nm = (r[s.col] || '').trim();
+      cellOf(store, s).items.push({ raw: nm.replace(/\s+/g, ''), name: nm.length <= 2 ? inParen(store) + ' ' + nm : nm, stock: +qty });
+    });
+  }
+  // 受取時間が空欄の店舗（配達など）は、同じ見出し（朝・夜など）で最も多い他店舗の時刻を仮に使う
+  const labelDef = {};
+  Object.keys(labelCol).forEach(lb => { const cnt = {}; Object.values(stInfo).forEach(x => { const t = x.times[lb]; if (t) cnt[t] = (cnt[t] || 0) + 1; }); const best = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || toMin(a) - toMin(b))[0]; if (best) labelDef[lb] = best; });
+  let recvAssumed = 0; const assumedStores = new Set();
+  cells.forEach(c => { if (!c.recv && c.label && labelDef[c.label] && c.items.length) { c.recv = labelDef[c.label]; recvAssumed++; assumedStores.add(shortStore(c.rawStore)); } });
+  const h = Number(expH);
+  const days = {}; let expFromSheet = 0, expFromHours = 0, expBlank = 0, expItem = 0;
+  cells.forEach(c => {
+    if (!c.items.length) return;
+    let exp = '';
+    const si = stInfo[c.rawStore] || {};
+    if (!c.expRaw && si.exp) c.expRaw = si.exp; // 店舗の賞味期限欄（「8時間」「当日中」など）
+    if (c.expRaw && !c.recv && /時間/.test(c.expRaw)) { bad.push(md(c.date) + ' ' + shortStore(c.rawStore) + ' 受取時間がないため賞味期限「' + c.expRaw + '」を計算できません'); c.expRaw = ''; }
+    if (c.expRaw) { exp = parseExpCell(c.expRaw, c.date, c.recv, today); if (exp == null) { bad.push(md(c.date) + ' ' + shortStore(c.rawStore) + ' 賞味期限「' + c.expRaw + '」'); exp = ''; } else expFromSheet++; }
+    if (!exp && c.recv && h > 0) { exp = expAfter(c.date, c.recv, h); expFromHours++; }
+    if (!exp) expBlank++;
+    const groups = days[c.date] = days[c.date] || [];
+    // 品目別の賞味期限（「賞味期限（高菜）」行）
+    const own = {};
+    (si.notes || []).forEach(n => n.names.forEach(k => { if (c.itemExp[k] === undefined && c.items.some(it => it.raw === k || it.raw.includes(k))) c.itemExp[k] = n.raw; }));
+    Object.entries(c.itemExp).forEach(([k, raw]) => {
+      const hit = c.items.filter(it => it.raw === k || it.raw.includes(k));
+      if (!hit.length) { bad.push(md(c.date) + ' ' + shortStore(c.rawStore) + ' 賞味期限の品目「' + k + '」が見つかりません'); return; }
+      const e = parseExpCell(raw, c.date, c.recv, today);
+      if (e == null) { bad.push(md(c.date) + ' ' + shortStore(c.rawStore) + ' 賞味期限（' + k + '）「' + raw + '」'); return; }
+      hit.forEach(it => { own[it.raw] = e; }); expItem += hit.length;
+    });
+    // 時間帯を分ける：店舗×受取時間×賞味期限でまとめる／合算：店舗でまとめ、受取時間・賞味期限は最も早いもの（品目別の期限は別枠）
+    c.items.forEach(it => {
+      const ie = own[it.raw], key = ie ? 'own:' + ie : 'base';
+      let g = groups.find(x => x.rawStore === c.rawStore && x.key === key && (!split || x.recv === c.recv));
+      if (!g) { const si = info[c.rawStore] || {}; groups.push(g = { rawStore: c.rawStore, key, store: shortStore(c.rawStore), recv: c.recv, exp: ie || exp, method: si.method || '', addr: si.addr || '', tel: si.tel || '', pay: c.pay || si.pay || '', amt: c.amt || '', items: [] }); }
+      else {
+        if (c.recv && (!g.recv || toMin(c.recv) < toMin(g.recv))) g.recv = c.recv;
+        if (!ie && exp && (!g.exp || exp < g.exp)) g.exp = exp;
+        if (!g.pay && c.pay) g.pay = c.pay;
+        // 合算したときは金額を足さずに並べる。「38,000円」のような文字なので、足すと意味が変わる
+        if (c.amt && !g.amt.split('・').includes(c.amt)) g.amt = g.amt ? g.amt + '・' + c.amt : c.amt;
+      }
+      const e = g.items.find(x => x.name === it.name); if (e) e.stock += it.stock; else g.items.push({ name: it.name, stock: it.stock });
+    });
+  });
+  const dates = Object.keys(days).sort();
+  if (!dates.length) throw new Error('品目と個数を読み取れませんでした');
+  // 合算のときも受取時間を残す（その日の最も早い受取時刻）。空にすると受取タブもPOPの「○:○○から販売」も出せなくなる。賞味期限も同じく最も早いものを残している
+  const result = dates.map(date => ({ date, groups: days[date].sort((a, b) => toMin(a.recv) - toMin(b.recv)).map(g => ({ store: g.store, recv: g.recv, exp: g.exp, method: g.method, addr: g.addr, tel: g.tel, pay: g.pay, amt: g.amt, items: g.items })) }));
+  result.info = { expFromSheet, expFromHours, expBlank, expItem, recvAssumed, assumedStores: [...assumedStores], labelDef, bad };
+  return result;
+}
+async function importFile(input, payOnly) {
+  const f = input.files && input.files[0];
+  input.value = '';
+  if (!f) return;
+  const buf = await f.arrayBuffer();
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+  catch (e) { text = new TextDecoder('shift_jis').decode(buf); } // Excelで保存したCSV
+  document.getElementById('fImport').value = text.replace(/^\uFEFF/, '');
+  importSheet(payOnly);
+}
+function importSheet(payOnly) {
+  readForm();
+  const text = val('fImport');
+  if (!text.trim()) return toast('軽食シートの内容を貼り付けてください');
+  let days;
+  try { days = importKeishoku(text, S.today, document.getElementById('fSplit').checked, val('fExpH')); } catch (e) { return toast(errMsg(e)); }
+  if (payOnly) return importPay(days);
+  const cntD = d => d.groups.reduce((a, g) => a + g.items.length, 0);
+  const n = days.reduce((a, d) => a + cntD(d), 0);
+  const inf = days.info;
+  let msg = `${days.length}日分・${n}品目を読み取りました。\n` + days.map(d => md(d.date) + ' ' + d.groups.length + '受取・' + cntD(d) + '品目').join('\n');
+  msg += `\n\n賞味期限：シートから${inf.expFromSheet}受取` + (inf.expFromHours ? `／受取から${val('fExpH')}時間後で${inf.expFromHours}受取` : '') + (inf.expBlank ? `／未設定${inf.expBlank}受取` : '') + (inf.expItem ? `／品目別${inf.expItem}品目` : '') + (inf.recvAssumed ? `\n受取時間が空欄の店舗（${inf.assumedStores.join('、')}）は、同じ枠の他店舗の時刻（${Object.entries(inf.labelDef).map(([k, v]) => k + ' ' + v).join('、')}）を仮に設定しました。取り込み後に確認してください。` : '');
+  if (inf.bad.length) msg += '\n\n読み取れなかった値（空欄として扱います）：\n' + inf.bad.slice(0, 8).map(b => '・' + b).join('\n') + (inf.bad.length > 8 ? '\n…ほか' + (inf.bad.length - 8) + '件' : '');
+  if (!confirm(msg + '\n\n現在の開催日と軽食の設定を置き換えますか？')) return;
+  S.form.days = days.map(d => ({ date: d.date, groups: d.groups }));
+  render();
+  toast('取り込みました。内容を確認して保存してください');
+}
+
+/**
+ * CSVの支払方法・支払金額だけを今の設定に写す。
+ * 品目名・在庫数・受取時間・賞味期限は触らない。イベントの途中で取り込んでも、
+ * 品目名が変わって過去の在庫切れログとの紐付きが切れることがないようにするため。
+ * 突き合わせは 開催日×店舗×受取時刻、合わなければ 開催日×店舗。
+ */
+function importPay(days) {
+  const src = new Map();
+  days.forEach(d => d.groups.forEach(g => {
+    if (!g.pay && !g.amt) return;
+    src.set(d.date + '|' + (g.store || '') + '|' + (g.recv || ''), g);
+    const k = d.date + '|' + (g.store || '');
+    if (!src.has(k)) src.set(k, g);
+  }));
+  if (!src.size) return toast('CSVに支払方法・支払金額の行が見つかりません');
+  const plan = [], miss = [];
+  (S.form.days || []).forEach(d => (d.groups || []).forEach(g => {
+    const x = src.get(d.date + '|' + (g.store || '') + '|' + (g.recv || '')) || src.get(d.date + '|' + (g.store || ''));
+    const label = md(d.date) + ' ' + (g.recv || '--:--') + ' ' + (g.store || '店舗未設定');
+    if (!x) { miss.push(label); return; }
+    plan.push({ g: g, pay: x.pay || '', amt: x.amt || '', label: label });
+  }));
+  if (!plan.length) return toast('今の設定とCSVの店舗が1つも一致しません。店舗名を確かめてください');
+  const nl = String.fromCharCode(10);
+  const msg = plan.length + '件の受取に支払いを入れます。' + nl +
+    plan.slice(0, 12).map(p => '・' + p.label + '：' + (p.pay || '未設定') + (p.amt ? '　' + p.amt : '')).join(nl) +
+    (plan.length > 12 ? nl + '…ほか' + (plan.length - 12) + '件' : '') +
+    (miss.length ? nl + nl + 'CSVに見つからなかった受取（そのまま）：' + nl + miss.slice(0, 6).map(m => '・' + m).join(nl) + (miss.length > 6 ? nl + '…ほか' + (miss.length - 6) + '件' : '') : '') +
+    nl + nl + '品目・在庫数・受取時間・賞味期限は変えません。入れますか？';
+  if (!confirm(msg)) return;
+  plan.forEach(p => { p.g.pay = p.pay; p.g.amt = p.amt; });
+  render();
+  toast('支払いを入れました。内容を確認して保存してください');
+}
+
+/* ===== 自動更新（他スタッフの記録を反映） ===== */
+// 注文は見落とせないので、どのタブを開いていても30秒ごとに取り直す
+setInterval(() => { if (S.view === 'main' && !S.busy && document.visibilityState === 'visible') loadDay(true); }, 30000);
+setInterval(() => { const a = document.activeElement; if (S.view === 'main' && !S.busy && !(a && a.tagName === 'INPUT')) render(); }, 60000);
+setInterval(checkExpiry, 10000); // 賞味期限の判定とバナーの残り分数。画面を見ていなくても進む
+// 幅が変わるとバナーの折り返し行数が変わる。測り直さないと本文が隠れたままになる
+let alResizeT = null;
+window.addEventListener('resize', () => { clearTimeout(alResizeT); alResizeT = setTimeout(renderAlerts, 200); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.view === 'main') { flush(); loadDay(true); } });
+
+init();
+pushInit();
+</script>
+</body>
+</html>
