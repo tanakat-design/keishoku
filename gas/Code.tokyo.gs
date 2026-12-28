@@ -1195,7 +1195,8 @@ function popMaster_(withImg) {
 
 /* ---------- イベントごとの集計シート ---------- */
 
-const TOURN_LAYOUT = '集計v3'; // レイアウトを変えたら値を変える（既存シートを作り直す）
+const TOURN_LAYOUT = '集計v4'; // レイアウトを変えたら値を変える（既存シートを作り直す）
+const TOURN_DAYS_MAX = 31;     // 日ごとの表に出す開催日の上限。これを超えると表どうしがぶつかる
 
 /**
  * イベントごとのシート「残数_イベント名」を用意する（なければ作成、イベント名が変わればシート名も変更）。
@@ -1203,6 +1204,9 @@ const TOURN_LAYOUT = '集計v3'; // レイアウトを変えたら値を変え�
  *   A〜G：そのイベントの日次残数の一覧（開催日 / 受取時間 / 品目（まとめ） / 品目 / 在庫数 / 期限切れ数 / 在庫切れ時刻）
  *   I〜N：品目ごとの集計（受取時間などの末尾の（ ）を外した品目名でまとめる）
  *   P〜V：品目×受取時間ごとの集計
+ *   X〜：日ごとの期限切れ数（行＝品目、列＝開催日。濃いほど多い）
+ *   BF〜：日ごとの在庫切れ時刻（行＝品目、列＝開催日。「—」は切れなかった日、空欄はその日に無い品目）
+ *   I〜V は全日をまぜた合計なので、日ごとの傾向は X〜／BF〜 を横に読む
  *   集計の列：記録回数 / 期限切れ回数（期限切れ数が1以上の回数）/ 期限切れ数合計 / 平均期限切れ数（記録1回あたり）/ 期限切れ率（期限切れ数÷在庫数）
  *   期限切れ率が50%を超える行は薄い赤。
  * シートは E1 のイベントIDで識別し、F1 のレイアウト番号が古ければ作り直す。
@@ -1264,9 +1268,34 @@ function buildTournSheet_(sh, id, name) {
   sh.getRange('N4:N').setNumberFormat('0%');
   sh.getRange('U4:U').setNumberFormat('0.0');
   sh.getRange('V4:V').setNumberFormat('0%');
+  // 日ごとの表（X〜／BF〜）。行＝品目、列＝開催日。横に読むと日ごとの傾向が分かる。
+  // 全日をまぜた I〜N・P〜V の合計だけでは「2日目だけいつも余る」「初日は早く切れる」が見えないため。
+  // 開催日は TOURN_DAYS_MAX 日で打ち切る。打ち切らないと右の表にぶつかって #REF! になる。
+  const days = 'LET(dd, SORT(UNIQUE(FILTER($A$4:$A, $A$4:$A <> ""))), ' +
+    'd, TRANSPOSE(IF(ROWS(dd) > ' + TOURN_DAYS_MAX + ', TAKE(dd, ' + TOURN_DAYS_MAX + '), dd)), ';
+  const names = 'n, SORT(UNIQUE(FILTER($C$4:$C, $C$4:$C <> ""))), ';
+  const matrix = function (cell) {
+    return 'VSTACK(HSTACK("品目（まとめ）", d), HSTACK(n, MAKEARRAY(ROWS(n), COLUMNS(d), LAMBDA(i, j, ' +
+      'LET(x, INDEX(n, i, 1), y, INDEX(d, 1, j), ' +
+      'IF(COUNTIFS($C$4:$C, x, $A$4:$A, y) = 0, "", ' + cell + '))))))';
+  };
+  sh.getRange('X2').setValue('日ごと：期限切れ数');
+  sh.getRange('X3').setFormula('=IFERROR(' + days + names +
+    matrix('SUMIFS($F$4:$F, $C$4:$C, x, $A$4:$A, y)') + '), "")');
+  sh.getRange('BF2').setValue('日ごと：在庫切れ時刻');
+  sh.getRange('BF3').setFormula('=IFERROR(' + days + names +
+    // 記録はあるが切れていない日は「—」。空欄（その日は品目が無い）と区別する
+    matrix('IFERROR(IF(TEXTJOIN(" ", TRUE, UNIQUE(FILTER($G$4:$G, $C$4:$C = x, $A$4:$A = y, $G$4:$G <> ""))) = "", "—", ' +
+      'TEXTJOIN(" ", TRUE, UNIQUE(FILTER($G$4:$G, $C$4:$C = x, $A$4:$A = y, $G$4:$G <> "")))), "—")') + '), "")');
+  ['X2', 'BF2'].forEach(function (a) { sh.getRange(a).setFontWeight('bold'); });
+  sh.getRange(3, 24, 1, TOURN_DAYS_MAX + 1).setFontWeight('bold').setBackground('#f1f3f4');
+  sh.getRange(3, 58, 1, TOURN_DAYS_MAX + 1).setFontWeight('bold').setBackground('#f1f3f4');
+  sh.getRange(4, 25, sh.getMaxRows() - 3, TOURN_DAYS_MAX).setNumberFormat('0');
   sh.setFrozenRows(3);
   if (sh.setColumnWidth) {
-    [[2, 70], [3, 160], [4, 200], [8, 24], [9, 160], [15, 24], [16, 160], [17, 70]].forEach(function (w) { sh.setColumnWidth(w[0], w[1]); });
+    [[2, 70], [3, 160], [4, 200], [8, 24], [9, 160], [15, 24], [16, 160], [17, 70], [24, 200], [58, 200]].forEach(function (w) { sh.setColumnWidth(w[0], w[1]); });
+    sh.setColumnWidths(25, TOURN_DAYS_MAX, 86);
+    sh.setColumnWidths(59, TOURN_DAYS_MAX, 86);
   }
   if (sh.setConditionalFormatRules) {
     const rule = function (a, f, col) { return SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied(f).setBackground(col).setRanges([sh.getRange(a)]).build(); };
@@ -1276,6 +1305,13 @@ function buildTournSheet_(sh, id, name) {
       rule('F4:F', '=ISNUMBER($F4)', '#d9ead3'),                                     // それ以外
       rule('I4:N', '=AND(ISNUMBER($N4),$N4>0.5)', '#f4cccc'),                        // 期限切れ率50%超
       rule('P4:V', '=AND(ISNUMBER($V4),$V4>0.5)', '#f4cccc'),
+      // 開催日が変わる行に帯を敷く。一覧は日付順に並んでいるが切れ目が見えないため
+      rule('A4:G', '=AND($A4<>"",$A4<>$A3)', '#e8eaed'),
+      // 日ごとの期限切れ数は濃淡で出す。数字を読まなくても「いつも余る品目」が縦の帯で分かる
+      SpreadsheetApp.newConditionalFormatRule()
+        .setGradientMinpointWithValue('#ffffff', SpreadsheetApp.InterpolationType.NUMBER, '0')
+        .setGradientMaxpoint('#e06666')
+        .setRanges([sh.getRange(4, 25, sh.getMaxRows() - 3, TOURN_DAYS_MAX)]).build(),
     ]);
   }
 }
