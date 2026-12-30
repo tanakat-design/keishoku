@@ -10,7 +10,8 @@ function element(){
     focus(){},scrollIntoView(){},getAttribute(){return null;}};
 }
 const get=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id);};
-const document={getElementById:get,createElement:element,body:element(),addEventListener(){}};
+const releaseTag='test-release';
+const document={currentScript:{src:'https://fixture.invalid/portal/app.js?v='+releaseTag},getElementById:get,createElement:element,body:element(),addEventListener(){}};
 const ctx=vm.createContext({document,window:{addEventListener(){}},navigator:{},setTimeout(){},setInterval(){},
   URL,URLSearchParams,location:new URL('https://fixture.invalid/portal/'),console,Intl,Date,
   localStorage:{getItem(){return '';}}});
@@ -48,7 +49,8 @@ async function main(){
   for(const pane of ['stock','proposal','results']){
     get('mealNav').onclick({target:{closest:()=>({dataset:{meal:pane}})}});
     const frame=get('mealFrames').children.at(-1),url=new URL(frame.src);
-    assert.equal(url.search,'?mealAdmin='+pane);assert.ok(!url.href.includes('fixture='));
+    assert.equal(url.searchParams.get('mealAdmin'),pane);assert.equal(url.searchParams.get('v'),releaseTag);
+    assert.equal(url.searchParams.size,2);
     let opened=false;
     frame.contentWindow={location:url,portalMealReady:Promise.resolve(),openPortalMealArea(pin,id){assert.equal(pin,'fixture');assert.equal(id,'event');opened=true;}};
     await frame.onload();assert.ok(opened);assert.ok(get('main').hidden);

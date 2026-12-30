@@ -182,6 +182,7 @@ async function fetchState(show=false){
     else if(show)msg(err.message);
   }
 }
+const mealRelease=new URL(document.currentScript?.src||location.href,location.href).searchParams.get('v');
 const mealLabels={stock:'軽食管理',proposal:'軽食提案',results:'過去実績'};
 let mealPane='',mealContext=null;
 function syncMealNavigation(){
@@ -216,6 +217,7 @@ $('mealNav').onclick=e=>{
     return;
   }
   const url=new URL('../index.html',location.href);url.searchParams.set('mealAdmin',pane);
+  if(mealRelease)url.searchParams.set('v',mealRelease);
   const frame=document.createElement('iframe');frame.dataset.pane=pane;frame.title=title;
   frame.onload=async()=>{
     if(!frame.isConnected||!adminPin)return;
