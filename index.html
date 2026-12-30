@@ -370,6 +370,7 @@ async function loadDay(quiet) {
 /* ===== 描画 ===== */
 function render() {
   renderView();
+  if (window.top === window && ['login', 'main'].includes(S.view) && !app.querySelector('[data-portal]')) app.insertAdjacentHTML('afterbegin','<a data-portal class="link" href="portal/">サービスポータルへ</a>'); // 大阪版のみ
   renderAlerts();   // 状態が変わるたびにバナーも作り直す。登録した瞬間に赤を消すため
 }
 function renderView() {
