@@ -173,6 +173,8 @@ const LS = {
 };
 const S = { view: 'loading', error: '', tournaments: [], today: '', session: null, date: null, tab: 'record',
   day: null, loading: false, loadedAt: null, sel: new Set(), draft: {}, busy: false, admin: null, form: null };
+const mealParameter = new URLSearchParams(location.search).get('mealAdmin'); // 大阪版のみ
+const portalMealPane = window.parent !== window && ['stock','proposal','results'].includes(mealParameter) ? mealParameter : ''; // 大阪版のみ
 const app = document.getElementById('app');
 const bar = document.getElementById('bar');
 const barIn = document.getElementById('barIn');
@@ -290,6 +292,7 @@ function pendingRecv() {
   return m;
 }
 async function flush() {
+  if (portalMealPane) return; // 大阪版のみ
   if (flush.running || !queue().length) return;
   flush.running = true;
   let changed = false;
@@ -311,6 +314,7 @@ setInterval(flush, 20000);
 
 /* ===== 起動 ===== */
 async function init() {
+  if (portalMealPane) return; // 大阪版のみ
   S.view = 'loading'; render();
   const saved = LS.get('kSession', null);
   try { const r = await call('getTournaments'); S.tournaments = r.list; S.today = r.today; }
@@ -374,6 +378,8 @@ function render() {
   renderAlerts();   // 状態が変わるたびにバナーも作り直す。登録した瞬間に赤を消すため
 }
 function renderView() {
+  if (portalMealPane && S.view === 'adminList') return renderPortalMealLanding(); // 大阪版のみ
+  if (portalMealPane && S.view === 'adminApproval') return renderOsakaApproval(); // 大阪版のみ
   if (S.view === 'loading') { hideBar(); app.innerHTML = '<div class="empty">読み込み中…</div>'; return; }
   if (S.view === 'error') { hideBar(); app.innerHTML = `<h1>軽食 在庫管理</h1><div class="card"><div class="notice warn">${esc(S.error)}</div><button class="btn" onclick="init()">再読み込み</button></div>`; return; }
   ({ login: renderLogin, main: renderMain, adminLogin: renderAdminLogin, adminList: renderAdminList, adminEdit: renderAdminEdit, adminPop: renderAdminPop, adminOrd: renderAdminOrd })[S.view]();
@@ -788,6 +794,7 @@ function pushOpenOrder() {
 }
 
 async function pushInit() {
+  if (portalMealPane) return; // 大阪版のみ
   PUSH.sup = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   if (!PUSH.sup) return;
   PUSH.perm = Notification.permission;
@@ -1853,6 +1860,7 @@ let alResizeT = null;
 window.addEventListener('resize', () => { clearTimeout(alResizeT); alResizeT = setTimeout(renderAlerts, 200); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.view === 'main') { flush(); loadDay(true); } });
 
+if (portalMealPane) window.portalMealReady = import('./portal/meal-tools.js?v=1').then(() => portalMealPane === 'proposal' ? import('./portal/meal-proposal.js?v=1') : undefined); // 大阪版のみ
 init();
 pushInit();
 </script>
