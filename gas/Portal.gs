@@ -1,0 +1,222 @@
+// 大阪サービスポータル。既存の軽食シートとは別の非公開ブックを利用する。
+const PORTAL_TABLES = ['teams','members','tasks','devices'];
+const PORTAL_DAY = 86400000;
+function portalLock_(fn){
+  return withLock_(function(){try{return fn();}finally{SpreadsheetApp.flush();}});
+}
+function setupOsakaPortal() {
+  if (ScriptApp.getScriptId() !== '18bldE18xsyoErj76LxhIf60b5j7__kzLQ7pO2_AS4N_swxRCe5uY5pNQ') {
+    throw new Error('大阪の軽食在庫管理アプリのプロジェクトで実行してください。');
+  }
+  if (API.portal !== portalApi_) throw new Error('コード.gs にポータルの接続行を追加してから実行してください。');
+  setupPortal_();
+  console.log('大阪ポータルの初期設定が完了しました。');
+}
+function setupPortal_() {
+  portalLock_(function () {
+    const p = PropertiesService.getScriptProperties();
+    let id = p.getProperty('PORTAL_BOOK');
+    if (!id) { id = SpreadsheetApp.create('大阪サービスポータル 運用データ').getId(); p.setProperty('PORTAL_BOOK', id); }
+    const book = SpreadsheetApp.openById(id);
+    PORTAL_TABLES.forEach(function (name) {
+      let sheet = book.getSheetByName(name);
+      if (!sheet) sheet = book.insertSheet(name);
+      if (!sheet.getLastRow()) sheet.appendRow(['ID', 'データ']);
+    });
+    if (!p.getProperty('PORTAL_PHOTOS')) p.setProperty('PORTAL_PHOTOS', DriveApp.createFolder('大阪サービスポータル 完了報告').getId());
+    if (!portalRows_('teams').length) portalSave_('teams',{id:'osaka-food',name:'大阪軽食',food:true});
+    if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction()==='portalTick_'; }))
+      ScriptApp.newTrigger('portalTick_').timeBased().everyMinutes(1).create();
+  });
+}
+function portalSheet_(table) {
+  const id=PropertiesService.getScriptProperties().getProperty('PORTAL_BOOK');
+  if (!id) throw Error('管理者によるポータルの初期設定が必要です。');
+  return SpreadsheetApp.openById(id).getSheetByName(table);
+}
+function portalRows_(table) {
+  const sh=portalSheet_(table), count=sh.getLastRow()-1;
+  return count>0 ? sh.getRange(2,2,count,1).getValues().map(function(r){return JSON.parse(r[0]);}) : [];
+}
+function portalSave_(table,obj) {
+  const sh=portalSheet_(table), n=sh.getLastRow()-1;
+  const found=n>0 ? sh.getRange(2,1,n,1).createTextFinder(obj.id).matchEntireCell(true).findNext() : null;
+  if (found) sh.getRange(found.getRow(),2).setValue(JSON.stringify(obj));
+  else sh.appendRow([obj.id,JSON.stringify(obj)]);
+}
+function portalId_(){return Utilities.getUuid().replace(/-/g,'');}
+function portalHash_(s){return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(s),Utilities.Charset.UTF_8));}
+function portalText_(s,max){s=String(s||'').trim();if(!s||s.length>max)throw Error('入力内容を確認してください。');return s;}
+function portalOwn_(rows,id){const row=rows.find(function(r){return r.id===id;});if(!row)throw Error('対象が見つかりません。');return row;}
+function portalMember_(key) {
+  const hash=portalHash_(portalText_(key,100).replace(/[\s-]/g,'').toLowerCase());
+  const m=portalRows_('members').find(function(x){return x.key===hash;});
+  if(!m)throw Error('参加コードを確認してください。');return m;
+}
+function portalAdminView_(){
+  return {teams:portalRows_('teams'),members:portalRows_('members').map(function(m){return {id:m.id,name:m.name,teams:m.teams};})};
+}
+function portalAdmin_(a) {
+  admin_(a.pin);
+  if(a.action==='adminState')return portalAdminView_();
+  return portalLock_(function(){
+    const teams=portalRows_('teams'), members=portalRows_('members');
+    if(a.action==='addTeam'){
+      const name=portalText_(a.name,50);
+      if(teams.some(function(g){return g.name===name;}))throw Error('同名のサービスがあります。');
+      portalSave_('teams',{id:portalId_(),name:name,food:false});
+    } else if(a.action==='member'){
+      const ids=Array.isArray(a.teams)?Array.from(new Set(a.teams)):[];
+      if(!ids.length)throw Error('所属サービスを選んでください。');ids.forEach(function(id){portalOwn_(teams,id);});
+      const m=a.id?portalOwn_(members,a.id):{id:portalId_()};m.name=portalText_(a.name,50);m.teams=ids;
+      let code='';
+      if(!m.key||a.reissue===true){code=portalId_();m.key=portalHash_(code);m.generation=portalId_();}
+      portalSave_('members',m);return {state:portalAdminView_(),code:code};
+    } else if(a.action==='addTask'){
+      const team=portalOwn_(teams,a.team), member=portalOwn_(members,a.assignee), due=Number(a.due);
+      if(!member.teams.includes(team.id)||!Number.isSafeInteger(due)||due<=Date.now())throw Error('所属する担当者と未来の予定日時を指定してください。');
+      const id=portalText_(a.request,64);
+      if(!/^[a-zA-Z0-9-]{16,64}$/.test(id))throw Error('再度登録してください。');
+      if(!portalRows_('tasks').some(function(t){return t.id===id;}))portalSave_('tasks',{id:id,team:team.id,title:portalText_(a.title,100),due:due,assignee:member.id,owner:member.name,started:0,done:0});
+    } else throw Error('不明な管理操作です。');
+    return {state:portalAdminView_()};
+  });
+}
+function portalState_(m){
+  return {me:{id:m.id,name:m.name},teams:portalRows_('teams').filter(function(g){return m.teams.includes(g.id);}),
+    tasks:portalRows_('tasks').filter(function(t){return m.teams.includes(t.team);}).map(function(t){
+      return {id:t.id,team:t.team,title:t.title,due:t.due,assignee:t.assignee,owner:t.owner,started:t.started,done:t.done};
+    })};
+}
+function portalJpeg_(data){
+  const pre='data:image/jpeg;base64,';
+  if(typeof data!=='string'||!data.startsWith(pre)||data.length>1500000)throw Error('カメラで撮り直してください。');
+  const bytes=Utilities.base64Decode(data.slice(pre.length)), l=bytes.length;
+  if(l<64||(bytes[0]&255)!==255||(bytes[1]&255)!==216||(bytes[2]&255)!==255||(bytes[l-2]&255)!==255||(bytes[l-1]&255)!==217)throw Error('撮影画像が正しくありません。');
+  const word=function(p){return ((bytes[p]&255)<<8)+(bytes[p+1]&255);};
+  let p=2,frame=false;
+  while(p+4<l&&(bytes[p]&255)===255){
+    const marker=bytes[p+1]&255,len=word(p+2);
+    if(len<2||p+2+len>l-2)break;
+    if((marker===192||marker===194)&&len>=11){
+      const h=word(p+5),w=word(p+7);frame=w>0&&h>0&&w<=1600&&h<=1600;
+    }
+    if(marker===218&&frame&&p+2+len<l-2)return bytes;
+    p+=2+len;
+  }
+  throw Error('撮影画像を読み取れません。撮り直してください。');
+}
+function portalTaskAction_(a,m){
+  return portalLock_(function(){
+    const t=portalOwn_(portalRows_('tasks'),a.task);
+    if(t.assignee!==m.id||!m.teams.includes(t.team))throw Error('このタスクは担当者が操作できます。');
+    const now=Date.now();
+    const audience=function(){return portalRows_('members').filter(function(x){return x.teams.includes(t.team);}).map(function(x){return x.id;});};
+    if(a.action==='start'){
+      if(!t.started){t.started=now;t.startAudience=audience();portalSave_('tasks',t);}return true;
+    }
+    if(!t.started)throw Error('先に開始してください。');
+    if(t.done){
+      if(a.action==='finish'&&t.proof===portalHash_(a.ticket||''))return true;
+      throw Error('このタスクは完了済みです。');
+    }
+    if(a.action==='camera'){
+      const ticket=portalId_();t.proof=portalHash_(ticket);t.expires=now+5*60000;
+      portalSave_('tasks',t);return {ticket:ticket,expires:t.expires};
+    }
+    if(!t.proof||t.expires<=now||t.proof!==portalHash_(a.ticket||''))throw Error('撮影の有効時間を過ぎました。カメラを開き直してください。');
+    const bytes=portalJpeg_(a.photo);
+    const folder=DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('PORTAL_PHOTOS'));
+    const name=t.id+'-'+t.proof+'.jpg', prior=folder.getFilesByName(name);
+    const photo=prior.hasNext()?prior.next():folder.createFile(Utilities.newBlob(bytes,'image/jpeg',name));
+    t.photo=photo.getId();t.done=now;t.doneAudience=audience();delete t.expires;portalSave_('tasks',t);return true;
+  });
+}
+function portalEndpoint_(s){
+  const m=String(s||'').match(/^https:\/\/([a-z0-9.-]+)(\/[^\s#]*)$/i);
+  if(!m||s.length>1500||!(/^(?:fcm\.googleapis\.com|(?:[\w-]+\.)*push\.apple\.com|(?:[\w-]+\.)*push\.services\.mozilla\.com|(?:[\w-]+\.)*(?:notify|wns)\.windows\.com)$/i).test(m[1]))throw Error('この通知サービスには登録できません。');
+  return m[0];
+}
+function portalSubscribe_(a,m){
+  const endpoint=portalEndpoint_(a.endpoint),id=portalHash_(endpoint);
+  return portalLock_(function(){
+    const prev=portalRows_('devices').find(function(d){return d.id===id;}), key=portalText_(a.deviceKey,128);
+    if(a.action==='unsubscribe'){
+      if(prev&&prev.member===m.id&&prev.secret===portalHash_(key)){prev.enabled=false;portalSave_('devices',prev);}return true;
+    }
+    if(key.length<32)throw Error('通知を登録し直してください。');
+    if(prev&&prev.enabled&&prev.member===m.id&&prev.generation===m.generation&&prev.secret===portalHash_(key))return {id:id};
+    portalSave_('devices',{id:id,endpoint:endpoint,member:m.id,generation:m.generation,secret:portalHash_(key),since:Date.now(),sent:0,acks:{},enabled:true});
+    return {id:id};
+  });
+}
+function portalEvents_(device,member,tasks,now){
+  const after=Math.max(device.since,now-PORTAL_DAY), out=[];
+  tasks.forEach(function(t){
+    if(!member.teams.includes(t.team))return;
+    const add=function(type,at,body){
+      const id=t.id+':'+type;
+      if(at&&at>=after&&at<=now&&!Object.prototype.hasOwnProperty.call(device.acks,id))out.push({id:id,at:at,team:t.team,task:t.id,title:t.title,body:body});
+    };
+    if(!t.started&&t.assignee===member.id)add('due',t.due,'予定時刻です。タスクを開始してください。');
+    if(t.startAudience&&t.startAudience.includes(member.id))add('start',t.started,t.owner+'が開始しました。');
+    if(t.doneAudience&&t.doneAudience.includes(member.id))add('done',t.done,t.owner+'が写真付きで完了を報告しました。');
+  });
+  return out.sort(function(a,b){return a.at-b.at;});
+}
+function portalInbox_(a){
+  const read=function(){
+    const d=portalOwn_(portalRows_('devices'),a.deviceId);
+    if(!d.enabled||d.secret!==portalHash_(a.deviceKey||''))throw Error('通知登録が無効です。');
+    const m=portalOwn_(portalRows_('members'),d.member);
+    if(m.generation!==d.generation)throw Error('通知を登録し直してください。');
+    const now=Date.now(),events=portalEvents_(d,m,portalRows_('tasks'),now);
+    if(a.action==='inbox')return events.slice(0,20);
+    const ids=new Set(Array.isArray(a.ids)?a.ids:[]);
+    events.filter(function(e){return ids.has(e.id);}).forEach(function(e){d.acks[e.id]=e.at;});
+    Object.keys(d.acks).forEach(function(id){if(d.acks[id]<now-PORTAL_DAY)delete d.acks[id];});
+    d.sent=0;portalSave_('devices',d);return true;
+  };
+  return a.action==='ack'?portalLock_(read):read();
+}
+// 送信前に短いリースを保存。受信端末が表示済みを返すまで時限トリガーで再試行する。
+function portalTick_(){
+  const batch=portalLock_(function(){
+    const members=new Map(portalRows_('members').map(function(m){return [m.id,m];})), tasks=portalRows_('tasks'), now=Date.now();
+    return portalRows_('devices').filter(function(d){
+      const m=members.get(d.member);
+      return d.enabled&&m&&d.generation===m.generation&&now-d.sent>=120000&&portalEvents_(d,m,tasks,now).length;
+    }).sort(function(a,b){return a.sent-b.sent;}).slice(0,80).map(function(d){d.sent=now;portalSave_('devices',d);return d;});
+  });
+  if(!batch.length)return;
+  const keys=vapidKeys_(),cache={};
+  const responses=UrlFetchApp.fetchAll(batch.map(function(d){
+    const endpoint=portalEndpoint_(d.endpoint),origin=endpoint.match(/^https:\/\/[^/]+/)[0];
+    return {url:endpoint,method:'post',payload:'',followRedirects:false,muteHttpExceptions:true,
+      headers:{Authorization:vapidAuth_(origin,keys,cache),TTL:'300',Urgency:'high'}};
+  }));
+  const gone=batch.filter(function(_,i){return [404,410].includes(responses[i].getResponseCode());});
+  if(gone.length)portalLock_(function(){
+    const devices=portalRows_('devices');
+    gone.forEach(function(old){const d=devices.find(function(x){return x.id===old.id;});if(d&&d.secret===old.secret&&d.sent===old.sent){d.enabled=false;portalSave_('devices',d);}});
+  });
+}
+function portalApi_(a){
+  if(!a||typeof a!=='object')throw Error('操作を指定してください。');
+  if(['adminState','addTeam','member','addTask'].includes(a.action))return portalAdmin_(a);
+  if(['inbox','ack'].includes(a.action))return portalInbox_(a);
+  const m=portalMember_(a.key);
+  if(a.action==='state')return portalState_(m);
+  if(['start','camera','finish'].includes(a.action)){
+    const result=portalTaskAction_(a,m);
+    if(a.action!=='camera')try{portalTick_();}catch(e){console.warn('次回の定時処理で通知を再試行します。');}
+    return result;
+  }
+  if(['subscribe','unsubscribe'].includes(a.action))return portalSubscribe_(a,m);
+  if(a.action==='photo'){
+    const t=portalOwn_(portalRows_('tasks'),a.task);
+    if(!t.done||!t.photo||!m.teams.includes(t.team))throw Error('報告を閲覧できません。');
+    return 'data:image/jpeg;base64,'+Utilities.base64Encode(DriveApp.getFileById(t.photo).getBlob().getBytes());
+  }
+  throw Error('不明な操作です。');
+}
