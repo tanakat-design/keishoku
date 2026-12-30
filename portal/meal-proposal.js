@@ -347,11 +347,12 @@ function mealShareBox(report){
     const fields=g?'<label>共有URL<input readonly data-share-url value="'+esc(mealReviewUrl(report.original.id,g.token))+'"></label>'
       +(mode==='code'?'<label>別送する承認コード<input readonly data-share-code value="'+esc(g.code)+'"></label>':'')
       +'<div class="btns"><button class="btn-sub" data-copy="url">URLをコピー</button>'+(mode==='code'?'<button class="btn-sub" data-copy="code">コードをコピー</button>':'')+'<button class="link" data-stop>共有を停止</button></div>'
+      :mode==='code'&&!review?'<p class="subtle">販売日・品目・数量・ドリチケ枚数を入力し、下書き保存すると表示されます。</p>'
       :'<button type="button" class="'+(mode==='code'?'primary':'btn-sub')+'" data-issue>この形式でリンクを作成</button>';
     return '<div class="review-link" data-mode="'+mode+'"><strong>'+label+'</strong>'+fields+'</div>';
   }).join('');
   const stage=review?.accepted?'共有先で承認済み・3画面に反映済み':Object.keys(grants).length?(report.approved?'上長の確認待ち・3画面には反映済み':'上長の承認待ち'):report.approved?'3画面に反映済み':'下書き';
-  return '<section class="review-box" id="mealShare"><h2>上長に承認を依頼</h2><p>'+esc(stage)+'</p><p>提案を作成 → リンクを共有 → 上長が承認 → 3画面に自動反映</p>'+mealDestinations()
+  return '<section class="review-box" id="mealShare"><h2>上長に承認を依頼</h2><p>'+esc(stage)+'</p><p>下書き保存でコード付きURLを自動発行 → 上長に共有 → 承認後に3画面へ自動反映</p>'+mealDestinations()
     +'<p class="subtle">店舗への発注と卓上注文の受付開始は別途行います。内容を変更して保存すると、以前のリンクは無効になります。</p><div class="review-links">'+links+'</div><p role="status" data-share-status></p></section>';
 }
 async function refreshMealReview(report){
@@ -364,6 +365,9 @@ async function refreshMealReview(report){
       Object.assign(report,state);window.frameElement?.dispatchEvent(new Event('portal:published'));render();
     }
   }catch{/* 再表示時に最新の状態を読む。 */}
+}
+function mealReviewStores(report){
+  return (report.sheet?.stores||[]).map(g=>({name:g.name,qty:g.qty,cost:g.cost,tgt:g.tgt,descriptions:g.items.filter(i=>i.description).map(i=>({name:i.name,text:i.description}))}));
 }
 function bindMealShare(report){
   const box=document.getElementById('mealShare');
@@ -389,7 +393,7 @@ function bindMealShare(report){
       if(stop)report.review=await call('portal',{...args,action:'stopMealReview',token:report.review.grants[mode].token});
       else{
         if(report.issue?.mode!==mode)report.issue={mode,request:crypto.randomUUID()};
-        const stores=(report.sheet?.stores||[]).map(g=>({name:g.name,qty:g.qty,cost:g.cost,tgt:g.tgt,descriptions:g.items.filter(i=>i.description).map(i=>({name:i.name,text:i.description}))}));
+        const stores=mealReviewStores(report);
         Object.assign(report,await call('portal',{...args,action:'issueMealReview',request:report.issue.request,draft:report.draft,stores}));
         report.issue=null;
       }
@@ -502,11 +506,20 @@ function bindProposalEditor(report){
     app.inert=true;status.textContent=withdraw?'承認を取り消し中…':publish?'承認内容を反映中…':'保存中…';
     try{
       const state=await call('portal',{action,pin:S.admin.pin,event:report.original.id,
-        revision:report.revision,request:request.id,...(withdraw?{}:{draft:report.draft})});
-      Object.assign(report,state);report.request=null;report.review=null;report.issue=null;
+        revision:report.revision,request:request.id,...(withdraw?{}:{draft:report.draft}),...(action==='saveMealPlan'?{stores:mealReviewStores(report)}:{})});
+      Object.assign(report,state);report.request=null;report.review=state.review||null;report.issue=null;
       if(publish){report.legacyWithdrawal=false;report.stockPreserved=false;}
       if(publish||withdraw)window.frameElement?.dispatchEvent(new Event('portal:published'));
-      updateProposalPreview(report);render();if(!publish&&!withdraw)document.getElementById('planStatus').textContent='下書きを保存しました';
+      updateProposalPreview(report);render();
+      if(!publish&&!withdraw){
+        const share=document.getElementById('mealShare');
+        const message=report.review?.grants.code?'保存しました。提案用URLと承認コードをコピーできます。'
+          :state.approvalIssue?'下書きを保存しました。URLの発行には次の項目を確認してください。'+state.approvalIssue
+          :'保存しました。コード付きリンクの共有は停止中です。';
+        document.getElementById('planStatus').textContent=message;
+        share.querySelector('[data-share-status]').textContent=message;
+        if(report.review?.grants.code)share.scrollIntoView({block:'start'});
+      }
     }catch(err){check.checked=report.approved;status.textContent=errMsg(err);}
     finally{report.saving=false;app.inert=false;}
   }

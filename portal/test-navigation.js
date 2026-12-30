@@ -80,6 +80,13 @@ async function main(){
   assert.equal(calls[1].action,'withdrawMealPlan');assert.equal(calls[1].draft,undefined);assert.equal(report.approved,false);
   check.checked=true;await check.onchange();assert.equal(calls[2].action,'approveMealPlan');assert.equal(report.approved,true);
   assert.deepEqual(events,['portal:published','portal:published']);
+  const share=take('mealShare'),notice={};let scrolled=false;
+  share.querySelector=()=>notice;share.scrollIntoView=()=>{scrolled=true;};
+  const example={grants:{code:{token:require('node:crypto').randomUUID(),code:'fixture'}},accepted:0};
+  sandbox.call=async(_,a)=>{assert.equal(a.action,'saveMealPlan');assert.ok(Array.isArray(a.stores));
+    return {revision:a.revision+1,approved:false,review:example};};
+  await take('saveProposal').onclick();
+  assert.ok(scrolled);assert.equal(report.review,example);assert.match(notice.textContent,/提案用URLと承認コード/);
   const mounted=get('mealFrames').children;
   mounted.find(frame=>frame.dataset.pane==='proposal').handlers['portal:published']();
   assert.deepEqual(mounted.filter(frame=>frame.dataset.menuChanged).map(frame=>frame.dataset.pane),['stock','orders','pop']);
