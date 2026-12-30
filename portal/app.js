@@ -27,7 +27,7 @@ function render(){
   if(view==='adminLogin'){setTitle('管理者');stage.innerHTML='<div class="login panel"><h1>管理者ログイン</h1><form id="adminForm" class="form"><label>軽食アプリの管理者PIN<input type="password" inputmode="numeric" name="pin" required></label><button class="btn">ログイン</button><p id="formError" class="error"></p></form><button class="link" data-action="back">戻る</button></div>';return}
   if(!model){
     if(demo&&!key){setTitle('');stage.innerHTML='<section class="login panel"><h1>大阪サービスポータル</h1>'+act('操作見本を開く','demoEnter',true)+'</section>';return}
-    setTitle('');stage.innerHTML='<div class="login panel"><h1>サービスを開く</h1><p class="muted">管理者から受け取った参加コードでログインしてください。</p><form id="loginForm" class="form"><label>参加コード<input name="code" autocomplete="off" autocapitalize="none" spellcheck="false" required></label><button class="btn">ログイン</button><p id="loginError" role="alert" class="error"></p></form><button class="link" data-action="adminLogin">管理者メニュー</button></div>';return;
+    setTitle('');stage.innerHTML='<div class="login panel"><h1>スタッフログイン</h1><p class="muted">管理者から受け取った参加コードでログインしてください。</p><form id="loginForm" class="form"><label>参加コード<input name="code" autocomplete="off" autocapitalize="none" spellcheck="false" required></label><button class="btn">ログイン</button><p id="loginError" role="alert" class="error"></p></form><button class="link" data-action="adminLogin">管理者メニュー</button></div>';return;
   }
   setTitle(model.me.name);
   if(!team){
