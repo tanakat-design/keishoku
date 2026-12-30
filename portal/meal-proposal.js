@@ -5,7 +5,7 @@ async function openOsakaApproval(id, button) {
   button.textContent = '読み込み中…';
   try {
     const list = admin.list;
-    const popItems = await call('adminPopList', admin.pin, id);
+    const [popItems,saved]=await Promise.all([call('adminPopList',admin.pin,id),call('portal',{action:'mealPlan',event:id,pin:admin.pin})]);
     if (S.admin !== admin || S.view !== 'adminList' || !button.isConnected) return;
     const tournament = list.find(t => t.id === id);
     if (!tournament) throw new Error('このイベントが見つかりません。イベント一覧を開き直してください。');
@@ -18,6 +18,16 @@ async function openOsakaApproval(id, button) {
       products: new Map(popItems.map(product => [product.name, product])),
       costs: admin.approvalCosts.get(id), sheet: admin.approvalSheets?.get(id),
     };
+    report.original=tournament;
+    report.revision=saved.revision;
+    report.approved=saved.approved;
+    report.approvedAt=saved.approvedAt;
+    report.draft=saved.draft||{lines:tournament.days.flatMap(day=>day.items.map(it=>{
+      const name=String(it.name).replace(/(（[^）]*）)+$/,'').trim(),product=report.products.get(name);
+      return {date:day.date,name,source:it.name,store:it.store||'',recv:it.recv||'',exp:String(it.exp||'').replace(' ','T'),
+        stock:String(it.stock??''),cost:'',price:String(product?.price??''),img:product?.img||''};
+    })),sheetText:'',rate:''};
+    updateProposalPreview(report);
     admin.list = list;
     admin.approval = report;
     S.view = 'adminApproval';
@@ -48,7 +58,7 @@ function osakaDayStores(day) {
     const deliveries = stores.get(store);
     if (!deliveries.has(recv)) deliveries.set(recv, { store, recv, items: [], amounts: new Set() });
     const delivery = deliveries.get(recv);
-    delivery.items.push({ name: item.name, stock: item.stock });
+    delivery.items.push({...item});
     delivery.amounts.add(String(item.amt ?? '').trim());
   }
   return stores;
@@ -56,6 +66,10 @@ function osakaDayStores(day) {
 
 function osakaPayment(delivery) {
   // 同じ受取の全品目に便の支払金額が複製されている。額が食い違うときは加算しない。
+  if(delivery.items.length&&delivery.items.every(i=>osakaYen(i.unitCost)!=null&&Number.isSafeInteger(Number(i.stock)))){
+    const amount=delivery.items.reduce((n,i)=>n+osakaYen(i.unitCost)*Number(i.stock),0);
+    return {amount,label:amount.toLocaleString('ja-JP')+'円'};
+  }
   const raw = Array.from(delivery.amounts);
   const amounts = new Set(raw.map(osakaYen));
   if (delivery.store && delivery.recv && amounts.size === 1 && !amounts.has(null)) {
@@ -261,7 +275,7 @@ const osakaPlanCss = `
  .osaka-plan .mobile-label{display:block;color:#506171;font-size:.73rem;font-weight:500;margin-bottom:3px}.osaka-plan .photo-box{width:100%;max-width:none;height:112px}.osaka-plan .photo-box img{max-height:112px}
  .osaka-plan .product-prices dl>div{display:block}.osaka-plan .product-prices dl>div+div{margin-top:4px}.osaka-plan .product-prices dd{text-align:left}
 }
-@media print{
+.proposal-edit details{border-bottom:1px solid #e4dbd4;padding:8px 0}.proposal-edit summary{cursor:pointer}.line-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:9px;padding:12px 0}.line-fields input{width:100%}.line-fields img{max-width:105px;max-height:85px;object-fit:contain}.proposal-edit input[type=checkbox]{width:auto}.proposal-edit #planStatus{color:#78401c;font-weight:650}@media print{.proposal-edit{display:none!important}
  @page{margin:12mm}html,body{background:white!important}#bar,#toast,#alerts,.plan-tools,.plan-guide,.sheet-import,.osaka-plan .cost-editor{display:none!important}
  #app{max-width:none;padding:0!important}.osaka-plan{max-width:none;border:0;padding:0;font-size:10pt}.osaka-plan .print-cost{display:inline}
  .osaka-plan h2,.osaka-plan h3,.osaka-plan h4,.osaka-plan thead{break-after:avoid}.osaka-plan tr,.osaka-plan .totals{break-inside:avoid}.osaka-plan thead{display:table-header-group}
@@ -269,22 +283,113 @@ const osakaPlanCss = `
 }
 `;
 
+function updateProposalPreview(report){
+  const days=new Map();
+  for(const line of report.draft.lines){
+    if(!days.has(line.date))days.set(line.date,[]);
+    const original=report.original.days.find(d=>d.date===line.date)?.items.find(i=>i.name===line.source);
+    days.get(line.date).push({...original,name:line.name,store:line.store,recv:line.recv,stock:Number(line.stock)||0,
+      unitCost:line.cost,tickets:line.price,image:line.img});
+  }
+  report.tournament={...report.original,days:[...days].map(([date,items])=>({date,items}))};
+  report.sheet=report.draft.sheetText?parseOsakaApprovalPlan(report.draft.sheetText,osakaYen(report.draft.rate)):null;
+}
+function proposalSlot(slot,tournament){
+  const text=String(slot).normalize('NFKC'),time=text.match(/(\d{1,2}:\d{2})\s*$/);
+  const date=text.match(/(?:(\d{4})[年/.-])?(\d{1,2})[月/.-](\d{1,2})(?:日|\b)/);
+  if(!date)return {date:'',recv:time?time[1].padStart(5,'0'):''};
+  const md=date[2].padStart(2,'0')+'-'+date[3].padStart(2,'0');
+  const matches=tournament.days.filter(d=>d.date.endsWith('-'+md));
+  return {date:date[1]?date[1]+'-'+md:matches.length===1?matches[0].date:'',recv:time?time[1].padStart(5,'0'):''};
+}
+function proposalEditor(report){
+  const lineHtml=(r,i)=>{
+    const field=(key,label,type='text')=>'<label>'+label+'<input type="'+type+'" data-field="'+key+'" value="'+esc(r[key]??'')+'"'+(type==='number'?' min="0" step="1"':'')+'></label>';
+    return '<details data-line="'+i+'"'+(!r.name?' open':'')+'><summary>'+esc(r.name||'新しい品目')+'　'+esc(r.date)+' '+esc(r.recv)+'</summary><div class="line-fields">'
+      +field('name','品目名')+field('store','店舗')+field('date','販売日','date')+field('recv','受取時刻','time')+field('exp','賞味期限','datetime-local')
+      +field('stock','予定数量（個）','number')+field('price','販売価格（ドリチケ枚数）','number')+field('cost','仕入単価（円）','number')
+      +'<label>商品写真<input type="file" accept="image/*" data-photo></label>'+(r.img?'<img alt="商品写真" src="'+esc(r.img)+'">':'')
+      +'<button type="button" class="link" data-remove>この行を外す</button></div></details>';
+  };
+  return '<section class="card proposal-edit"><h2>提案明細</h2><div id="proposalLines">'+report.draft.lines.map(lineHtml).join('')+'</div><button type="button" class="btn-sub" id="proposalAdd">品目を追加</button>'
+    +'<div class="btns"><button type="button" id="saveProposal" class="btn-sub">下書き保存</button><label><input type="checkbox" id="approveProposal" '+(report.approved?'checked disabled':'')+'> 承認済みとして卓上注文・POPに反映</label></div>'
+    +'<p id="planStatus" role="status">'+(report.approved?'承認済み・反映済み':report.approvedAt?'下書き（前回の承認内容を公開中）':'下書き')+'</p></section>';
+}
+function bindProposalEditor(report){
+  const editor=app.querySelector('.proposal-edit'),lines=document.getElementById('proposalLines');
+  const check=document.getElementById('approveProposal'),status=document.getElementById('planStatus');
+  const dirty=()=>{report.approved=false;report.request=null;check.checked=false;check.disabled=false;status.textContent='未保存の変更があります';};
+  function changeLine(row,key,value){
+    dirty();row[key]=value;
+    if(key==='price'||key==='img')for(const other of report.draft.lines)if(other.name===row.name)other[key]=value;
+    // 手で変更した明細を印刷・保存時にも正とする。
+    report.draft.sheetText='';report.sheet=null;
+  }
+  lines.oninput=e=>{
+    const key=e.target.dataset.field;if(!key)return;
+    const row=report.draft.lines[Number(e.target.closest('[data-line]').dataset.line)];
+    changeLine(row,key,e.target.value);
+    if(key==='name'||key==='date'||key==='recv')e.target.closest('details').querySelector('summary').textContent=(row.name||'新しい品目')+'　'+row.date+' '+row.recv;
+    if(key==='price')for(const el of lines.querySelectorAll('[data-field="price"]')){
+      const r=report.draft.lines[Number(el.closest('[data-line]').dataset.line)];if(el!==e.target&&r.name===row.name)el.value=r.price;
+    }
+  };
+  lines.onchange=async e=>{
+    if(e.target.dataset.field){updateProposalPreview(report);app.querySelector('.osaka-plan').outerHTML=osakaApprovalBody(report,false);return;}
+    if(!e.target.hasAttribute('data-photo')||!e.target.files[0])return;
+    const r=report.draft.lines[Number(e.target.closest('[data-line]').dataset.line)];
+    report.readingPhoto=true;editor.inert=true;
+    try{changeLine(r,'img',await shrinkImage(e.target.files[0]));updateProposalPreview(report);render();}catch(err){status.textContent=errMsg(err);}
+    finally{report.readingPhoto=false;editor.inert=false;}
+  };
+  lines.onclick=e=>{
+    if(!e.target.closest('[data-remove]'))return;
+    dirty();report.draft.lines.splice(Number(e.target.closest('[data-line]').dataset.line),1);report.draft.sheetText='';updateProposalPreview(report);render();
+  };
+  document.getElementById('proposalAdd').onclick=()=>{
+    dirty();const last=report.draft.lines.at(-1)||{};
+    report.draft.lines.push({name:'',source:'',store:last.store||'',date:last.date||report.original.days[0]?.date||'',recv:last.recv||'',exp:'',stock:'',price:'',cost:'',img:''});
+    report.draft.sheetText='';updateProposalPreview(report);render();
+    app.querySelector('.proposal-edit details:last-child input')?.focus();
+  };
+  async function save(publish){
+    if(report.saving||report.readingPhoto)return;
+    report.saving=true;const request=report.request?.publish===publish?report.request:{publish,id:crypto.randomUUID()};report.request=request;
+    app.inert=true;status.textContent=publish?'承認内容を反映中…':'保存中…';
+    try{
+      const state=await call('portal',{action:publish?'approveMealPlan':'saveMealPlan',pin:S.admin.pin,event:report.original.id,
+        revision:report.revision,request:request.id,draft:report.draft});
+      Object.assign(report,state);report.request=null;
+      if(publish)window.frameElement?.dispatchEvent(new Event('portal:published'));
+      updateProposalPreview(report);render();document.getElementById('planStatus').textContent=publish?'承認済み・卓上注文とPOPに反映しました':'下書きを保存しました';
+    }catch(err){check.checked=report.approved;status.textContent=errMsg(err);}
+    finally{report.saving=false;app.inert=false;}
+  }
+  document.getElementById('saveProposal').onclick=()=>save(false);
+  check.onchange=()=>{if(check.checked)save(true);};
+}
 function renderOsakaApproval() {
   hideBar();
   const report = S.admin.approval;
-  app.innerHTML = `<style>${osakaPlanCss}</style><nav class="plan-tools" aria-label="承認資料の操作"><button class="btn-sub" id="approvalBack">一覧へ戻る</button><button class="btn-sub" id="approvalDownload">HTMLを保存</button><button class="btn-sub" id="approvalPrint">印刷・PDF保存</button></nav><details class="sheet-import"><summary>発注計画表を読み込む</summary><label for="planPaste">「店舗」の見出しから「目標利益合計」の金額行までをコピーして貼り付け</label><textarea id="planPaste"></textarea><label for="ticketRate">ドリチケ1枚の換算額（円・任意）</label><input id="ticketRate" inputmode="numeric" placeholder="要確認"><button class="btn-sub" id="planRead">この大会の資料に反映</button></details>${report.sheet ? '' : '<p class="plan-guide">仕入単価は入力できます。発注計画表を読み込むと、商品別の単価・数量と店舗別のTGTを反映します。</p>'}${osakaApprovalBody(report, true)}`;
+  app.innerHTML = `<style>${osakaPlanCss}</style><nav class="plan-tools" aria-label="承認資料の操作"><button class="btn-sub" id="approvalBack">提案メニューへ</button><button class="btn-sub" id="approvalDownload">HTMLを保存</button><button class="btn-sub" id="approvalPrint">印刷・PDF保存</button></nav>${proposalEditor(report)}<details class="sheet-import"><summary>発注計画表を読み込む</summary><label for="planPaste">「店舗」の見出しから「目標利益合計」の金額行までをコピーして貼り付け</label><textarea id="planPaste"></textarea><label for="ticketRate">ドリチケ1枚の換算額（円・任意）</label><input id="ticketRate" inputmode="numeric" placeholder="要確認"><button class="btn-sub" id="planRead">この大会の資料に反映</button></details>${report.sheet ? '' : '<p class="plan-guide">発注計画表を読み込むと、商品別の単価・数量と店舗別のTGTを取り込めます。</p>'}${osakaApprovalBody(report, false)}`;
   document.getElementById('planRead').onclick = () => {
     try {
       const rawRate = document.getElementById('ticketRate').value.trim();
       const rate = osakaYen(rawRate);
       if (rawRate && !(rate > 0)) throw Error('ドリチケの換算額を確認してください。');
       const plan = parseOsakaApprovalPlan(document.getElementById('planPaste').value, rate);
-      S.admin.approvalSheets ??= new Map();
-      S.admin.approvalSheets.set(report.tournament.id, plan);
-      report.sheet = plan;
+      const prior=report.draft.lines;
+      const imported=plan.stores.flatMap(store=>store.items.flatMap(item=>item.slots.map(([slot,qty])=>{
+        const when=proposalSlot(slot,report.original),same=prior.find(r=>r.name===item.name&&r.store===store.name&&r.date===when.date&&r.recv===when.recv);
+        return {...when,source:same?.source||'',store:store.name,name:item.name,exp:same?.exp||'',stock:String(qty),price:String(item.tickets??''),
+          cost:String(item.unitCost),img:same?.img||report.products.get(item.name)?.img||''};
+      })));
+      report.draft={lines:imported,sheetText:document.getElementById('planPaste').value,rate:rawRate};report.approved=false;report.request=null;
+      updateProposalPreview(report);
       render();
     } catch (error) { toast(errMsg(error)); }
   };
+  bindProposalEditor(report);
   const sheet = app.querySelector('.osaka-plan');
   const updateCost = input => {
     const value = input.value.trim();
@@ -306,8 +411,8 @@ function renderOsakaApproval() {
     return !invalid;
   };
   document.getElementById('approvalBack').onclick = () => { delete S.admin.approval; S.view = 'adminList'; render(); };
-  document.getElementById('approvalPrint').onclick = () => { if (ready()) window.print(); };
-  document.getElementById('approvalDownload').onclick = () => { if (ready()) downloadOsakaApproval(); };
+  document.getElementById('approvalPrint').onclick = () => { if(ready()){updateProposalPreview(report);render();window.print();} };
+  document.getElementById('approvalDownload').onclick = () => { if(ready()){updateProposalPreview(report);downloadOsakaApproval();} };
 }
 
 function downloadOsakaApproval() {

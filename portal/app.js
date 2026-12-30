@@ -23,7 +23,7 @@ function cards(events,attribute){
 }
 function managementHub(){
   setTitle('管理者');
-  const past=adminEvents.filter(e=>e.endAt&&Date.now()>=e.endAt);
+  const past=adminEvents.filter(e=>e.ended||(e.endAt&&Date.now()>=e.endAt));
   stage.innerHTML='<div class="section-head"><h1>管理者メニュー</h1>'+act('管理を終了','adminEnd')+'</div>'
     +'<section class="panel"><h2>イベントを作成</h2><form id="createEventForm" class="form"><label>イベント名<input name="name" maxlength="80" required></label><label>終了日時（日本時間）<input name="end" type="datetime-local" required></label><button class="btn">作成する</button><p class="error" role="alert"></p></form></section>'
     +'<section class="service"><h2>イベント管理</h2>'+(cards(adminEvents.filter(e=>!past.includes(e)),'data-manage-event')||'<p>開催予定のイベントはありません。</p>')+'</section>'
@@ -183,10 +183,10 @@ async function fetchState(show=false){
   }
 }
 const mealRelease=new URL(document.currentScript?.src||location.href,location.href).searchParams.get('v');
-const mealLabels={stock:'軽食管理',proposal:'軽食提案',results:'過去実績'};
+const mealLabels={stock:'軽食管理',proposal:'軽食提案',results:'過去実績',orders:'卓上注文設定',pop:'POP設定'};
 let mealPane='',mealContext=null;
 function syncMealNavigation(){
-  const allowed=Boolean(adminPin&&(view==='adminHub'||view==='admin'));
+  const allowed=Boolean(adminPin&&managedEvent&&view==='admin');
   if(!allowed||mealContext!==(managedEvent?.id||'')){
     $('mealFrames').replaceChildren();mealPane='';mealContext=managedEvent?.id||'';
   }
@@ -204,16 +204,16 @@ function returnFromMeals(){
 $('mealBack').onclick=returnFromMeals;
 $('mealNav').onclick=e=>{
   const pane=e.target.closest('[data-meal]')?.dataset.meal;
-  if(!Object.hasOwn(mealLabels,pane)||!adminPin||!['admin','adminHub'].includes(view))return;
+  if(!Object.hasOwn(mealLabels,pane)||!adminPin||(view!=='admin'||!managedEvent))return;
   mealPane=pane;syncMealNavigation();
   const title=mealLabels[pane],frames=$('mealFrames');
-  $('mealTitle').textContent=title;
+  $('mealTitle').textContent=managedEvent.name+' ／ '+title;
   $('mealBack').textContent=managedEvent?'‹ イベント管理に戻る':'‹ 管理者メニューに戻る';
   $('mealStatus').textContent='';
   for(const other of frames.children)other.hidden=other.dataset.pane!==pane;
   const existing=frames.querySelector('[data-pane="'+pane+'"]');
   if(existing){
-    if(pane==='results')existing.dispatchEvent(new Event('portal:reopen'));
+    if(pane==='results'||existing.dataset.menuChanged){delete existing.dataset.menuChanged;existing.dispatchEvent(new Event('portal:reopen'));}
     return;
   }
   const url=new URL('../index.html',location.href);url.searchParams.set('mealAdmin',pane);
@@ -233,13 +233,19 @@ $('mealNav').onclick=e=>{
       if(mealPane===pane)$('mealStatus').textContent='画面を開けませんでした。下の「'+title+'」を押して再読み込みしてください。';
     }
   };
+  frame.addEventListener('portal:published',()=>{
+    if(!frame.isConnected||!adminPin||!managedEvent)return;
+    for(const sibling of [...frames.children])if(sibling!==frame&&['orders','pop'].includes(sibling.dataset.pane)){
+      sibling.dataset.menuChanged='1';
+    }
+  });
   frame.src=url.href;frames.append(frame);
 };
 function render(){renderPage();syncMealNavigation();mountReportPhotos();}
 function renderPage(){
   if(view==='adminLogin'){
     setTitle('管理者');
-    stage.innerHTML='<div class="login panel"><h1>管理者ログイン</h1><form id="adminForm" class="form"><label>軽食アプリの管理者PIN<input type="password" inputmode="numeric" name="pin" required></label><button class="btn">ログイン</button><p id="formError" class="error" role="alert"></p></form><button class="link" data-action="back">戻る</button></div>';return;
+    stage.innerHTML='<div class="login panel"><h1>管理者ログイン</h1><form id="adminForm" class="form"><label>軽食アプリの管理者PIN<input id="portalAdminPin" type="password" inputmode="numeric" name="pin" required></label><button type="button" class="link pin-toggle" data-action="togglePin" aria-controls="portalAdminPin" aria-pressed="false">PINを表示</button><button class="btn">ログイン</button><p id="formError" class="error" role="alert"></p></form><button class="link" data-action="back">戻る</button></div>';return;
   }
   if(adminPin&&view==='adminHub'){managementHub();return;}
   if(admin&&view==='admin'){adminPage();return;}
@@ -397,6 +403,11 @@ stage.onclick=async e=>{
     if(b.dataset.start){b.disabled=true;await api('start',{key,task:b.dataset.start});await fetchState(true);return}
     if(b.dataset.report){await beginReport(b.dataset.report);return}
     switch(b.dataset.action){
+      case 'togglePin':{
+        const input=$('portalAdminPin'),show=input.type==='password';
+        input.type=show?'text':'password';b.textContent=show?'PINを隠す':'PINを表示';
+        b.setAttribute('aria-pressed',String(show));break;
+      }
       case 'refreshReports':{
         if(!managedEvent||!adminPin)return;
         b.disabled=true;

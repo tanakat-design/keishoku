@@ -44,9 +44,15 @@ run("syncMealNavigation()");
 assert.equal(get('mealNav').hidden,false);
 const nav=read('index.html').match(/<nav id="mealNav"[\s\S]*?<\/nav>/)[0];
 assert.deepEqual([...nav.matchAll(/data-meal="(\w+)"[\s\S]*?<span>([^<]+)<\/span>/g)].map(m=>m.slice(1)),[
-  ['stock','軽食管理'],['proposal','軽食提案'],['results','過去実績']]);
+  ['stock','軽食管理'],['proposal','軽食提案'],['results','過去実績'],['orders','卓上注文設定'],['pop','POP設定']]);
+run("view='adminHub';managedEvent=null;syncMealNavigation()");assert.equal(get('mealNav').hidden,true);
+run("view='admin';managedEvent={id:'event'};syncMealNavigation()");
 async function main(){
-  for(const pane of ['stock','proposal','results']){
+  const pinInput=get('portalAdminPin'),btn=element();
+  pinInput.type='password';pinInput.value='temporary';btn.hasAttribute=()=>false;btn.dataset.action='togglePin';
+  const click=()=>get('main').onclick({target:{closest:()=>btn}});
+  await click();assert.equal(pinInput.type,'text');await click();assert.equal(pinInput.type,'password');assert.equal(pinInput.value,'temporary');
+  for(const pane of ['stock','proposal','results','orders','pop']){
     get('mealNav').onclick({target:{closest:()=>({dataset:{meal:pane}})}});
     const frame=get('mealFrames').children.at(-1),url=new URL(frame.src);
     assert.equal(url.searchParams.get('mealAdmin'),pane);assert.equal(url.searchParams.get('v'),releaseTag);
@@ -57,6 +63,6 @@ async function main(){
   }
   run("adminPin='';view='home';syncMealNavigation()");
   assert.equal(get('mealNav').hidden,true);assert.equal(get('mealFrames').children.length,0);
-  console.log('PASS: 年越しの6:59:59／7:00、日程タブ、通知からの選択、管理者の写真と3画面への遷移');
+  console.log('PASS: 年越しの6:59:59／7:00、日程タブ、通知からの選択、管理者の写真と5画面への遷移');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

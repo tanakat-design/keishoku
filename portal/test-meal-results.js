@@ -14,7 +14,7 @@ const ctx=vm.createContext({window:{frameElement:frame},document:{getElementById
   app:element('app'),S:{},portalMealPane:'results',hideBar(){},esc,netMsg:e=>e.message,
   render(){ctx.renderPortalMealLanding();},
   async call(fn,request){
-    if(fn==='adminList')return [tournament];
+    if(fn==='portal'&&request.action==='mealContext')return tournament;
     assert.equal(fn,'portal');assert.equal(request.action,'mealResults');assert.equal(request.event,tournament.id);
     return rows;
   }});
@@ -41,7 +41,7 @@ async function main(){
   rows=[];frame.dispatchEvent(new Event('portal:reopen'));await tick();
   assert.match(draw(),/まだ登録されていません/);assert.doesNotMatch(draw(),/class="meal-chart"/);
   // 古い応答が後から到着しても、新しく選択した画面を上書きしない。
-  ctx.call=async(fn)=>fn==='adminList'?[tournament]:new Promise(resolve=>pending.push(resolve));
+  ctx.call=async(fn,request)=>request.action==='mealContext'?tournament:new Promise(resolve=>pending.push(resolve));
   frame.dispatchEvent(new Event('portal:reopen'));await tick();
   frame.dispatchEvent(new Event('portal:reopen'));await tick();
   assert.equal(pending.length,2);

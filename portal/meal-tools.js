@@ -8,7 +8,7 @@ async function openPortalMealArea(pin,preferred){
   preferredMeal=preferred||'';
   S.admin={pin,list:[]};
   S.today=new Date(Date.now()+9*3600000).toISOString().slice(0,10);
-  if(portalMealPane==='results')window.frameElement?.addEventListener('portal:reopen',()=>loadMealTournaments(false));
+  if(['results','orders','pop'].includes(portalMealPane))window.frameElement?.addEventListener('portal:reopen',()=>loadMealTournaments(false));
   await loadMealTournaments(true);
 }
 async function loadMealTournaments(initial){
@@ -16,13 +16,15 @@ async function loadMealTournaments(initial){
   hideBar();
   app.innerHTML='<p class="empty" role="status">イベントを読み込み中…</p>';
   try{
-    const list=await call('adminList',S.admin.pin);
+    const tournament=await call('portal',{action:'mealContext',pin:S.admin.pin,event:preferredMeal});
+    const list=[tournament];
     if(serial!==requestSerial)return;
     S.admin.list=list;
-    const wanted=initial?preferredMeal:selectedMeal;
-    selectedMeal=list.some(t=>t.id===wanted)?wanted:!wanted&&list.length===1?list[0].id:'';
+    selectedMeal=preferredMeal;
     S.view='adminList';render();
-    if(selectedMeal&&portalMealPane==='proposal')openOsakaApproval(selectedMeal,byId('showProposal'));
+    if(portalMealPane==='proposal')await openOsakaApproval(selectedMeal,byId('showProposal'));
+    if(portalMealPane==='orders')await ordT(0);
+    if(portalMealPane==='pop')await popT(0);
   }catch(error){
     if(serial!==requestSerial)return;
     app.innerHTML='<div class="card"><p role="alert">'+esc(netMsg(error))+'</p><button class="btn-sub" id="retryMeal">再読み込み</button></div>';
@@ -32,32 +34,23 @@ async function loadMealTournaments(initial){
 function inventoryControls(t){
   const days=t.days.map(d=>'<li>'+esc(d.date)+'　'+d.items.length+'品目</li>').join('');
   return '<div class="card"><h2>'+esc(t.name)+'</h2>'+(days?'<ul>'+days+'</ul>':'<p>開催日の登録はありません。</p>')
-    +'<div class="btns"><button class="btn-sub" id="editStock">在庫・受取便を編集</button><button class="btn-sub" id="editPop">POP設定</button><button class="btn-sub" id="editOrders">注文設定</button></div></div>';
+    +'<div class="btns"><button class="btn-sub" id="editStock">在庫・受取便を編集</button></div></div>';
 }
 function renderPortalMealLanding(){
   const serial=++requestSerial,t=chosenTournament(),list=S.admin.list;
   hideBar();
-  const options=list.map(v=>'<option value="'+esc(v.id)+'"'+(v.id===selectedMeal?' selected':'')+'>'+esc(v.name)+(v.active?'':'（非表示）')+'</option>').join('');
-  const missing=preferredMeal&&!list.some(v=>v.id===preferredMeal)&&!selectedMeal;
-  const empty=missing?'選択中のポータルイベントに対応する軽食データがありません。':'軽食イベントを選択してください。';
-  app.innerHTML='<div class="card"><label for="mealSelect">軽食イベント</label><select id="mealSelect"><option value="">選択してください</option>'+options+'</select>'
-    +(!list.length?'<p>軽食イベントは未登録です。</p>':!t?'<p>'+empty+'</p>':'')
-    +'<div class="btns"><button class="link" id="reloadMeal">最新の情報に更新</button>'
-    +(portalMealPane==='stock'?'<button class="link" id="newMeal">軽食イベントを作成</button>':'')+'</div></div>'
-    +(t?(portalMealPane==='stock'?inventoryControls(t):portalMealPane==='proposal'?'<div class="card"><h2>'+esc(t.name)+'</h2><button class="btn" id="showProposal">発注案を開く</button></div>':'<div class="card" id="mealResults" aria-live="polite">実績を読み込み中…</div>'):'');
-  byId('mealSelect').onchange=e=>{
-    selectedMeal=e.target.value;render();
-    if(selectedMeal&&portalMealPane==='proposal')openOsakaApproval(selectedMeal,byId('showProposal'));
-  };
+  if(!t){app.innerHTML='<p>管理者メニューでイベントを選択してください。</p>';return;}
+  const retry='<button class="btn-sub" id="reloadMeal">最新の情報に更新</button>';
+  const reopen=(label,id)=>'<div class="card"><button class="btn" id="'+id+'">'+label+'</button></div>';
+  const contents=portalMealPane==='stock'?inventoryControls(t):portalMealPane==='proposal'?reopen('発注案を開く','showProposal'):
+    portalMealPane==='orders'?reopen('卓上注文設定を開く','showOrders'):portalMealPane==='pop'?reopen('POP設定を開く','showPop'):
+    '<div class="card" id="mealResults" aria-live="polite">実績を読み込み中…</div>';
+  app.innerHTML=contents+retry;
   byId('reloadMeal').onclick=()=>loadMealTournaments(false);
   if(portalMealPane==='stock'){
-    byId('newMeal').onclick=()=>editT(-1);
-    if(t){
-      const i=list.indexOf(t);
-      byId('editStock').onclick=()=>editT(i);
-      byId('editPop').onclick=()=>popT(i);
-      byId('editOrders').onclick=()=>ordT(i);
-    }
+    byId('editStock').onclick=()=>editT(0);
+  }else if(portalMealPane==='orders'){byId('showOrders').onclick=()=>ordT(0);
+  }else if(portalMealPane==='pop'){byId('showPop').onclick=()=>popT(0);
   }else if(t&&portalMealPane==='proposal'){
     byId('showProposal').onclick=e=>openOsakaApproval(t.id,e.currentTarget);
   }else if(t)loadMealResults(t.id,serial);
@@ -154,4 +147,10 @@ style.textContent+=`
 @media(max-width:520px){.meal-bars li{grid-template-columns:minmax(0,1fr);gap:5px}.meal-chart{padding:12px 8px}.meal-bar-line dd{gap:6px}}
 `;
 document.head.appendChild(style);
-Object.assign(window,{openPortalMealArea,renderPortalMealLanding});
+function renderPortalOrderItems(container,id){
+  const rows=S.admin.list.find(t=>t.id===id)?.publishedItems;
+  if(!rows)return;
+  const heading=container.querySelector('.header');
+  heading?.insertAdjacentHTML('afterend','<details class="card"><summary>承認済みの軽食（'+rows.length+'品目）</summary><ul>'+rows.map(r=>'<li>'+esc(r.name)+'　'+esc(r.price)+'枚 ／ 予定 '+esc(r.qty)+'個</li>').join('')+'</ul></details>');
+}
+Object.assign(window,{openPortalMealArea,renderPortalMealLanding,renderPortalOrderItems});
