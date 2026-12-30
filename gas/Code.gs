@@ -335,7 +335,9 @@ function markReceived(tid, pin, date, store, recv, staff, on, clientAt) {
 
 function adminList(pin) {
   admin_(pin);
-  return tournaments_().map(function (t) {
+  return tournaments_().map(adminInventoryView_);
+}
+function adminInventoryView_(t){
     const c = config_(t.id);
     return {
       id: t.id, name: t.name, staffPin: t.staffPin, active: t.active,
@@ -344,7 +346,6 @@ function adminList(pin) {
         return { date: d, items: c[d].map(function (i) { return { name: i.name, stock: i.stock, store: i.store, recv: i.recv, exp: i.exp, method: i.method, addr: i.addr, tel: i.tel, pay: i.pay, amt: i.amt }; }) };
       }),
     };
-  });
 }
 
 function adminSave(pin, f) {
@@ -420,17 +421,21 @@ function getPopState(tid, date) {
   const d = date || Utilities.formatDate(new Date(now.getTime() - 5 * 3600000), TZ, 'yyyy-MM-dd');
   const st = state_(t, d);
   const master = popMaster_(false);
-  const items = st.items.map(function (it) {
-    return { base: popBase_(it.name), store: it.store, recv: it.recv, exp: it.exp, sold: !!it.soldOut };
+  let salesItems=st.items,approved=false;
+  if(typeof portalMealMenu_==='function'){const menu=portalMealMenu_(tid);salesItems=portalSaleItems_(menu,d,st.items);portalMenuMaster_(menu,master);approved=Array.isArray(menu?.lines);} // 大阪版のみ
+  const items = salesItems.map(function (it) {
+    return { base: it.base||popBase_(it.name), store: it.store, recv: it.recv, exp: it.exp, sold: !!it.soldOut };
   });
-  const info = {};
+  const info = Object.create(null);
   items.forEach(function (it) { if (master[it.base] && !info[it.base]) info[it.base] = { price: master[it.base].price, v: master[it.base].v, img: master[it.base].has }; });
+  if(approved)for(const it of salesItems){const m=info[it.base];if(m)m.planQty=(m.planQty||0)+it.stock;} // 大阪版のみ
   return { name: t.name, date: d, now: Utilities.formatDate(now, TZ, 'yyyy-MM-dd HH:mm'), items: items, info: info };
 }
 
 /** POP画面用：品目名の写真（data URL）を返す */
-function getPopImages(names) {
-  const m = popMaster_(true), out = {};
+function getPopImages(names, tid) {
+  const m = popMaster_(true), out = Object.create(null);
+  if(tid&&typeof portalMealMenu_==='function'&&tournaments_().some(t=>t.id===tid&&t.active))portalMenuMaster_(portalMealMenu_(tid),m); // 大阪版のみ
   (names || []).slice(0, 100).forEach(function (n) { n = str_(n); if (m[n] && m[n].img) out[n] = m[n].img; });
   return out;
 }
@@ -445,17 +450,20 @@ function adminPopList(pin, tid) {
     if (b && names.indexOf(b) < 0) names.push(b);
   });
   const m = popMaster_(true);
-  return names.map(function (n) { return { name: n, price: m[n] ? m[n].price : '', img: m[n] ? m[n].img : '' }; });
+  const list = names.map(function (n) { return { name: n, price: m[n] ? m[n].price : '', img: m[n] ? m[n].img : '' }; });
+  if(typeof portalMealMenu_==='function')return portalEventPopList_(portalMealMenu_(tid),list); // 大阪版のみ
+  return list;
 }
 
 /** 管理画面用：価格・写真を保存。img は undefined/null で変更なし、'' で削除、data URL で登録 */
-function adminPopSave(pin, name, price, img) {
+function adminPopSave(pin, name, price, img, tid) {
   admin_(pin);
-  name = popBase_(name);
+  name = tid?str_(name):popBase_(name);
   if (!name) throw new Error('品目名がありません');
   price = str_(price).replace(/[^\d]/g, '');
   if (img != null && img !== '' && !/^data:image\/(jpeg|png|webp);base64,/.test(img)) throw new Error('写真の形式が正しくありません');
   if (img && img.length > 49000) throw new Error('写真のサイズが大きすぎます');
+  if(tid&&typeof portalEventPopSave_==='function')return portalEventPopSave_(pin,tid,name,price,img); // 大阪版のみ
   return withLock_(function () {
     const sh = sheet_(SH.POP);
     const v = rows_(SH.POP);
@@ -505,12 +513,14 @@ function onSale_(t, date) {
   const st = state_(t, date);
   const now = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm');
   const map = Object.create(null);   // 品目名はプレイヤーから来る。{} だと constructor が「販売中」になる
-  st.items.forEach(function (it) {
+  let orderItems=st.items;
+  if(typeof portalMealMenu_==='function')orderItems=portalSaleItems_(portalMealMenu_(t.id),date,orderItems); // 大阪版のみ
+  orderItems.forEach(function (it) {
     if (it.soldOut) return;
     const r = recvAt_(date, it.recv);
     if (r && r > now) return;              // まだ受け取っていない
     if (it.exp && !(now < it.exp)) return; // 賞味期限を過ぎた
-    map[popBase_(it.name)] = true;
+    map[it.base||popBase_(it.name)] = true;
   });
   // ドリンクは在庫も賞味期限も持たない。その日に品切れにされていなければ頼める
   drinkList_(t.id, date).forEach(function (d) { if (!d.soldOut) map[d.name] = true; });
@@ -769,6 +779,7 @@ function placeOrder(tid, token, table, seat, items, reqId) {
     list.forEach(function (x) { if (!sale[x.name]) throw new Error('「' + x.name + '」はただいま注文できません'); });
     limitCheck_(tid, date, table, c.seat);
     const price = popPrices_();
+    if(typeof portalMealMenu_==='function')portalMenuMaster_(portalMealMenu_(tid),price); // 大阪版のみ
     // ドリンクはPOP設定に無いので、一覧の枚数を足す。同じ名前がPOP設定にもあればそちらを優先する
     drinks_().forEach(function (d) { if (!price[d.name]) price[d.name] = { price: d.price }; });
     const now = new Date();
@@ -1182,7 +1193,7 @@ function popPrices_() {
 }
 
 function popMaster_(withImg) {
-  const m = {};
+  const m = Object.create(null);
   let rows = [];
   try { rows = rows_(SH.POP); } catch (e) { return m; } // 初期設定前はPOP設定なしとして扱う
   rows.forEach(function (r) {
@@ -1465,6 +1476,7 @@ function config_(tid) {
       method: str_(r[9]), addr: str_(r[10]), tel: str_(r[11]), pay: str_(r[12]), amt: str_(r[13]) });
   });
   Object.keys(map).forEach(function (d) { map[d].sort(function (a, b) { return a.order - b.order; }); });
+  if(typeof portalOperationalStock_==='function')portalOperationalStock_(tid,map); // 大阪版のみ
   return map;
 }
 

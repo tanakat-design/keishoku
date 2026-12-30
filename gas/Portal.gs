@@ -77,18 +77,19 @@ function portalInventoryEnds_(){
   });
   return ends;
 }
-function portalCatalog_(saved){
+function portalCatalog_(saved,includeHidden){
   saved=saved||portalRows_('events');
   const meta=new Map(saved.map(e=>[e.id,e])), ends=portalInventoryEnds_();
-  const list=getTournaments().list.map(e=>({id:e.id,name:e.name,source:'inventory'}));
-  saved.filter(e=>!e.source||e.source==='portal').forEach(e=>list.push({id:e.id,name:e.name,source:'portal'}));
+  const inventory=includeHidden&&typeof tournaments_==='function'?tournaments_():getTournaments().list;
+  const list=inventory.map(e=>({id:e.id,name:e.name,source:'inventory',hidden:e.active===false}));
+  saved.filter(e=>(!e.source||e.source==='portal')&&!list.some(t=>t.id===e.id)).forEach(e=>list.push({id:e.id,name:e.name,source:'portal'}));
   if(portalInEvent_('members',PORTAL_LEGACY_EVENT).length ||
       portalInEvent_('teams',PORTAL_LEGACY_EVENT).some(g=>g.id!=='osaka-food') ||
       portalInEvent_('tasks',PORTAL_LEGACY_EVENT).length)
     list.push({id:PORTAL_LEGACY_EVENT,name:'従来のポータル',source:'legacy'});
   return list.map(function(e){
     const endAt=meta.get(e.id)?.endAt||ends.get(e.id)||0;
-    return Object.assign(e,{endAt:endAt,ended:!!endAt&&Date.now()>=endAt});
+    return Object.assign(e,{endAt:endAt,ended:!!e.hidden||(!!endAt&&Date.now()>=endAt)});
   });
 }
 function portalNewCode_(rows){
@@ -99,7 +100,7 @@ function portalNewCode_(rows){
 function portalAdminEvents_(){
   return portalLock_(function(){
     const saved=portalRows_('events');
-    return portalCatalog_(saved).map(function(e){
+    return portalCatalog_(saved,true).map(function(e){
       let row=saved.find(v=>v.id===e.id);
       if(!e.ended&&!(row&&row.code)){
         if(!row){row={id:e.id,name:e.name,source:e.source};saved.push(row);}
@@ -213,7 +214,7 @@ function portalAdminView_(event){
 function portalAdmin_(a) {
   admin_(a.pin);
   const event=a.event || PORTAL_LEGACY_EVENT;
-  if(event!==PORTAL_LEGACY_EVENT) portalOwn_(portalCatalog_(),event);
+  if(event!==PORTAL_LEGACY_EVENT) portalOwn_(portalCatalog_(null,true),event);
   if(a.action==='adminState')return portalAdminView_(event);
   if(a.action==='adminReports')return portalReports_(portalAdminTasks_(event));
   if(a.action==='adminPhoto')return portalReportPhoto_(portalOwn_(portalInEvent_('tasks',event),a.task));
@@ -424,6 +425,134 @@ function portalTick_(){
   });
 }
 // 日次締め済みの記録を読む。終了・非表示の大会も管理者は参照できる。
+function portalMealContext_(a){
+  admin_(a.pin);
+  const id=portalText_(a.event,100);
+  if(!tournaments_().some(t=>t.id===id)){
+    portalLock_(function(){
+      if(tournaments_().some(t=>t.id===id))return;
+      const e=portalOwn_(portalCatalog_(null,true),id);
+      const staffPin=String(parseInt(portalId_().slice(0,10),16)%100000000).padStart(8,'0');
+      sheet_(SH.TOURN).appendRow([id,e.name,staffPin,'有効',new Date(),'','','']);
+    });
+  }
+  const view=adminInventoryView_(portalOwn_(tournaments_(),id)),menu=portalMealMenu_(id);
+  if(menu?.lines)view.publishedItems=menu.products.map(p=>({name:p.name,price:p.price,qty:menu.lines.filter(r=>r.name===p.name).reduce((n,r)=>n+r.stock,0)}));
+  return view;
+}
+
+// 私有フォルダに変更不能な版を作り、最後に大会別の参照を1回で切り替える。
+function portalMealMeta_(id){
+  return JSON.parse(PropertiesService.getScriptProperties().getProperty('MEAL_PLAN_'+id)||'{"revision":0}');
+}
+function portalMealFile_(file){
+  if(!file)return null;
+  return JSON.parse(Utilities.ungzip(DriveApp.getFileById(file).getBlob().setContentType('application/x-gzip')).getDataAsString('UTF-8'));
+}
+function portalMealPut_(id,kind,value){
+  const folder=DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('PORTAL_PHOTOS'));
+  const blob=Utilities.newBlob(JSON.stringify(value),'application/json','meal-'+id+'-'+kind+'-'+portalId_()+'.json');
+  return folder.createFile(Utilities.gzip(blob)).getId();
+}
+const portalMenuMemo_=new Map();
+function portalMealMenu_(id){
+  if(!portalMenuMemo_.has(id)){
+    const meta=portalMealMeta_(id);
+    portalMenuMemo_.set(id,portalMealFile_(meta.menu));
+  }
+  return portalMenuMemo_.get(id);
+}
+function portalMealRead_(a){
+  admin_(a.pin);
+  portalOwn_(tournaments_(),a.event);
+  const meta=portalMealMeta_(a.event);
+  return {revision:meta.revision,approved:!!meta.approved,approvedAt:meta.approvedAt||0,draft:portalMealFile_(meta.draft)};
+}
+function portalMealPlan_(draft,publish){
+  if(!draft||!Array.isArray(draft.lines)||!draft.lines.length&&publish)throw Error('提案の品目を入力してください。');
+  const lines=draft.lines.map(r=>{
+    const text=(k,max)=>{const v=String(r[k]??'').trim();if(v.length>max)throw Error('入力が長すぎます。');return v;};
+    const row={date:text('date',10),name:text('name',60),store:text('store',100),recv:text('recv',5),exp:text('exp',16),
+      stock:text('stock',9),price:text('price',4),cost:text('cost',10),img:text('img',49000),source:text('source',200)};
+    if(row.img&&!/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(row.img))throw Error('商品写真の形式を確認してください。');
+    if(publish&&(!validDT_(row.date+' 00:00')||!row.name||!/^\d+$/.test(row.stock)||!/^\d+$/.test(row.price)||
+      row.recv&&!hm2_(row.recv)||row.exp&&!validDT_(row.exp.replace('T',' '))||row.cost&&!/^\d+$/.test(row.cost)))throw Error('販売日・品目・数量・ドリチケ枚数と時刻を確認してください。');
+    return row;
+  });
+  const products=new Map(),keys=new Set();
+  if(publish)for(const r of lines){
+    const key=JSON.stringify([r.date,r.store,r.recv,r.name,r.exp]);
+    if(keys.has(key))throw Error('同じ日・店舗・便の品目が重複しています。');keys.add(key);
+    const prior=products.get(r.name);
+    if(prior&&(prior.price!==Number(r.price)||prior.img!==r.img))throw Error('同じ品目のドリチケ枚数・写真を統一してください：'+r.name);
+    products.set(r.name,{name:r.name,price:Number(r.price),img:r.img});
+  }
+  return {lines,products:Array.from(products.values()),sheetText:String(draft.sheetText||''),rate:String(draft.rate||'')};
+}
+function portalMealSave_(a){
+  admin_(a.pin);portalOwn_(tournaments_(),a.event);
+  const publish=a.action==='approveMealPlan',request=portalText_(a.request,80);
+  const plan=portalMealPlan_(a.draft,publish);
+  return portalLock_(function(){
+    const meta=portalMealMeta_(a.event);
+    if(meta.request===request)return {revision:meta.revision,approved:meta.approved,approvedAt:meta.approvedAt};
+    if(a.revision!==meta.revision)throw Error('別の画面で更新されました。最新の提案を開き直してください。');
+    const draft={lines:plan.lines,sheetText:plan.sheetText,rate:plan.rate};
+    meta.draft=portalMealPut_(a.event,'draft',draft);
+    if(publish){
+      const products=plan.products;
+      const lines=plan.lines.map(r=>({date:r.date,name:r.name,source:r.source,stock:Number(r.stock),store:r.store,recv:hm2_(r.recv),exp:r.exp.replace('T',' ')}));
+      meta.menu=portalMealPut_(a.event,'menu',{lines,products,version:portalId_()});meta.approvedAt=Date.now();
+    }
+    meta.revision++;meta.request=request;meta.approved=publish;
+    PropertiesService.getScriptProperties().setProperty('MEAL_PLAN_'+a.event,JSON.stringify(meta));
+    portalMenuMemo_.delete(a.event);
+    return {revision:meta.revision,approved:meta.approved,approvedAt:meta.approvedAt||0};
+  });
+}
+// 承認した新しい便もスタッフが売り切れ・日次締めを記録できるようにする。
+function portalOperationalStock_(id,days){
+  const menu=portalMealMenu_(id);
+  if(!menu?.lines)return;
+  for(const r of menu.lines){
+    const items=days[r.date]||(days[r.date]=[]);
+    if(items.some(i=>popBase_(i.name)===r.name&&i.store===r.store&&i.recv===r.recv&&(!r.exp||i.exp===r.exp)))continue;
+    const known=items.map(i=>i.name),suffix=[r.store,r.recv,r.exp].filter(Boolean).map(v=>'（'+v+'）').join('');
+    let name=known.includes(r.name)||suffix?r.name+suffix:r.name;
+    while(known.includes(name))name+='（提案）';
+    items.push({name,stock:r.stock,order:items.length+1,store:r.store,recv:r.recv,exp:r.exp,method:'',addr:'',tel:'',pay:'',amt:''});
+  }
+}
+function portalSaleItems_(menu,date,items){
+  if(!menu||!Array.isArray(menu.lines))return items;
+  return menu.lines.filter(r=>r.date===date).map(r=>{
+    const stock=items.find(i=>r.source&&i.name===r.source&&popBase_(i.name)===r.name&&i.store===r.store&&i.recv===r.recv)
+      ||items.find(i=>popBase_(i.name)===r.name&&i.store===r.store&&i.recv===r.recv&&(!r.exp||i.exp===r.exp));
+    return {name:r.name,base:r.name,stock:r.stock,store:r.store,recv:r.recv,exp:r.exp||stock?.exp||'',soldOut:r.stock===0||stock?.soldOut};
+  });
+}
+function portalMenuMaster_(menu,master){
+  if(menu)for(const p of menu.products)master[p.name]={price:p.price,img:p.img,has:!!p.img,v:menu.version};
+  return master;
+}
+function portalEventPopList_(menu,list){
+  if(!menu)return list;
+  const byName=new Map(list.map(p=>[p.name,p]));
+  for(const p of menu.products)byName.set(p.name,p);
+  return Array.isArray(menu.lines)?menu.products:Array.from(byName.values());
+}
+function portalEventPopSave_(pin,id,name,price,img){
+  admin_(pin);portalOwn_(tournaments_(),id);
+  return portalLock_(function(){
+    const meta=portalMealMeta_(id),menu=portalMealFile_(meta.menu)||{lines:null,products:[]};
+    const found=adminPopList(pin,id).find(p=>p.name===name);
+    if(!found)throw Error('この大会の品目が見つかりません。');
+    const product={name,price:price===''?'':Number(price),img:img==null?found.img:img};
+    menu.products=menu.products.filter(p=>p.name!==name).concat(product);menu.version=portalId_();
+    meta.menu=portalMealPut_(id,'pop',menu);meta.revision++;delete meta.request;
+    PropertiesService.getScriptProperties().setProperty('MEAL_PLAN_'+id,JSON.stringify(meta));portalMenuMemo_.delete(id);return product;
+  });
+}
 function portalMealResults_(a){
   admin_(a.pin);
   if(!tournaments_().some(t=>t.id===a.event))throw Error('軽食イベントが見つかりません。');
@@ -436,6 +565,9 @@ function portalMealResults_(a){
 function portalApi_(a){
   if(!a||typeof a!=='object')throw Error('操作を指定してください。');
   if(a.action==='adminEvents'||a.action==='listEvents'){admin_(a.pin);return portalAdminEvents_();}
+  if(a.action==='mealContext')return portalMealContext_(a);
+  if(a.action==='mealPlan')return portalMealRead_(a);
+  if(['saveMealPlan','approveMealPlan'].includes(a.action))return portalMealSave_(a);
   if(a.action==='mealResults')return portalMealResults_(a);
   if(a.action==='eventEntry')return portalEntry_(a);
   if(a.action==='joinEvent')return portalJoin_(a);
