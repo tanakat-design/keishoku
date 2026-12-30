@@ -67,12 +67,12 @@ function portalTeams_(event) {
   if(event!==PORTAL_LEGACY_EVENT && event!==PORTAL_TRIAL_EVENT) teams.unshift({id:'food-'+event,event:event,name:'大阪軽食',food:true});
   return teams;
 }
-// 在庫設定の最終開催日は、軽食アプリと同じ翌朝5時（日本時間）で終了する。
+// 終了日時を個別設定していない軽食イベントは、ポータルの最終開催日の翌朝7時で終了する。
 function portalInventoryEnds_(){
   const sheet=sheet_(SH.STOCK), count=sheet.getLastRow()-1, ends=new Map();
   if(count<=0)return ends;
   sheet.getRange(2,1,count,3).getValues().forEach(function(r){
-    const day=ds_(r[2]), at=Date.parse(day+'T05:00:00+09:00')+PORTAL_DAY;
+    const day=ds_(r[2]), at=Date.parse(day+'T07:00:00+09:00')+PORTAL_DAY;
     if(Number.isFinite(at)&&at>(ends.get(str_(r[0]))||0))ends.set(str_(r[0]),at);
   });
   return ends;
@@ -189,10 +189,13 @@ function portalMemberEvents_(key) {
     .map(function(e){return {id:e.id,name:e.name,endAt:e.endAt,memberId:memberships.get(e.id)};});
   return {name:account.name,events:events};
 }
-function portalReports_(event){
-  return portalInEvent_('tasks',event).filter(t=>t.done).sort((a,b)=>b.done-a.done).map(t=>({
-    id:t.id,title:t.title,team:t.team,owner:t.owner,started:t.started,done:t.done,hasPhoto:!!t.photo
+function portalAdminTasks_(event){
+  return portalInEvent_('tasks',event).map(t=>({
+    id:t.id,title:t.title,team:t.team,owner:t.owner,due:t.due,started:t.started,done:t.done,hasPhoto:!!t.photo
   }));
+}
+function portalReports_(tasks){
+  return tasks.filter(t=>t.done).sort((a,b)=>b.done-a.done);
 }
 function portalReportPhoto_(t){
   if(!t.done||!t.photo)throw Error('報告写真がありません。');
@@ -202,7 +205,8 @@ function portalAdminView_(event){
   const all=portalRows_('members'),members=all.filter(function(m){return portalEventOf_(m)===event;});
   const enrolled=new Set(members.map(function(m){return m.account||m.id;}));
   const events=new Map(portalCatalog_().map(function(e){return [e.id,e.name];}));
-  return {reports:portalReports_(event),teams:portalTeams_(event),members:members.map(function(m){return {id:m.id,name:m.name,teams:m.teams};}),
+  const tasks=portalAdminTasks_(event);
+  return {tasks:tasks,reports:portalReports_(tasks),teams:portalTeams_(event),members:members.map(function(m){return {id:m.id,name:m.name,teams:m.teams};}),
     availableAccounts:all.filter(function(m){return !m.account && !enrolled.has(m.id);})
       .map(function(m){return {id:m.id,name:m.name,origin:events.get(portalEventOf_(m))||'過去のイベント'};})};
 }
@@ -211,7 +215,7 @@ function portalAdmin_(a) {
   const event=a.event || PORTAL_LEGACY_EVENT;
   if(event!==PORTAL_LEGACY_EVENT) portalOwn_(portalCatalog_(),event);
   if(a.action==='adminState')return portalAdminView_(event);
-  if(a.action==='adminReports')return portalReports_(event);
+  if(a.action==='adminReports')return portalReports_(portalAdminTasks_(event));
   if(a.action==='adminPhoto')return portalReportPhoto_(portalOwn_(portalInEvent_('tasks',event),a.task));
   if(portalCatalog_().some(e=>e.id===event&&e.ended))throw Error('このイベントは終了しました。');
   return portalLock_(function(){

@@ -24,6 +24,13 @@ const ctx={getTournaments:()=>({list:[{id:'T-example',name:'在庫登録済み�
   DriveApp:{getFolderById:()=>({getFilesByName:n=>({hasNext:()=>files.has(n),next:()=>files.get(n)}),createFile:blob=>{const f={getId:()=>blob.n,getBlob:()=>({getBytes:()=>blob.b})};files.set(blob.n,f);return f;}}),getFileById:n=>files.get(n)},
   vapidKeys_:()=>({}),vapidAuth_:()=> 'mock',UrlFetchApp:{fetchAll:req=>{deliveries.push(...req.map(r=>r.url));return req.map(()=>({getResponseCode:()=>201}));}}};
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'Portal.gs'),'utf8'),ctx);
+// ポータルの在庫イベントは最終開催日の翌朝7:00 JSTまで。
+ctx.SH={STOCK:'在庫設定'};ctx.str_=String;ctx.ds_=String;
+ctx.sheet_=()=>({getLastRow:()=>4,getRange:()=>({getValues:()=>[
+  ['A','','2026-12-30'],['A','','2026-12-31'],['B','','2027-01-01']
+]})});
+assert.equal(ctx.portalInventoryEnds_().get('A'),Date.parse('2027-01-01T07:00:00+09:00'));
+assert.equal(ctx.portalInventoryEnds_().get('B'),Date.parse('2027-01-02T07:00:00+09:00'));
 ctx.portalInventoryEnds_=()=>new Map();
 ctx.portalRows_=table=>Array.from(store[table].values(),copy);
 ctx.portalSave_=(table,o)=>{if(failWrite&&table==='tasks'&&o.done){failWrite=false;throw Error('書き込み再試行');}store[table].set(o.id,copy(o));};
@@ -190,3 +197,10 @@ assert.equal(manage('adminPhoto',{event:trial.id,task:exercise.task}),photo);
 assert.equal(manage('adminState',{event:trial.id}).reports[0].id,exercise.task);
 assert.throws(()=>api('photo',{...fields,task:exercise.task}));
 console.log('PASS: 通知登録なしの実行テスト、本人の開始・撮影・完了、管理者の報告一覧と写真、終了後閲覧');
+
+const schedule=manage('adminState',{event:trial.id}).tasks;
+assert.ok(schedule.some(t=>t.id===scheduled.task&&!t.done&&t.due===scheduled.due));
+assert.ok(schedule.some(t=>t.id===exercise.task&&t.done&&t.hasPhoto));
+assert.ok(!schedule.some(t=>t.id===task));
+assert.ok(schedule.every(t=>!('proof' in t)&&!('photo' in t)));
+console.log('PASS: 管理者の日程一覧に予定・完了を表示、イベントの境界は翌朝7時');
