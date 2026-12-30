@@ -1472,7 +1472,7 @@ function shrinkImage(file) {
 /* 管理画面は「受取（店舗×受取時間×賞味期限）」単位で品目をまとめて編集する */
 function newGroup() { return { store: '', recv: '', exp: '', method: '', addr: '', tel: '', pay: '', amt: '', items: [{ name: '', stock: '' }] }; }
 function toForm(t) {
-  return { id: t.id, name: t.name, staffPin: t.staffPin, active: t.active, days: t.days.map(d => {
+  return { id: t.id, name: t.name, staffPin: t.staffPin, active: t.active, stockVersion: t.stockVersion, days: t.days.map(d => {
     const groups = [];
     d.items.forEach(it => {
       const recv = it.recv || slotOf(it.name), exp = String(it.exp || '').replace(' ', 'T'), store = it.store || '';
@@ -1487,7 +1487,7 @@ function toForm(t) {
   }) };
 }
 function fromForm(f) {
-  return { id: f.id, name: f.name, staffPin: f.staffPin, active: f.active, days: f.days.map(d => {
+  return { id: f.id, name: f.name, staffPin: f.staffPin, active: f.active, stockVersion: f.stockVersion, days: f.days.map(d => {
     const flat = [];
     d.groups.forEach(g => g.items.forEach(it => { if (String(it.name).trim() || String(it.stock).trim()) flat.push({ base: String(it.name).trim(), stock: it.stock, store: g.store.trim(), recv: g.recv, exp: g.exp, method: String(g.method || '').trim(), addr: String(g.addr || '').trim(), tel: String(g.tel || '').trim(), pay: String(g.pay || '').trim(), amt: String(g.amt || '').trim() }); }));
     const cnt = k => flat.filter(x => k(x)).length;
