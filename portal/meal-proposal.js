@@ -285,7 +285,7 @@ const osakaPlanCss = `
 .osaka-plan .product-prices dl{margin:0}.osaka-plan .product-prices dl>div{display:flex;align-items:baseline;justify-content:space-between;gap:5px}.osaka-plan .product-prices dt span{display:inline-block}.osaka-plan .product-prices dd{font-size:.94rem;text-align:right}.osaka-plan td.product-qty{text-align:right;font-variant-numeric:tabular-nums}.osaka-plan .product-qty strong{font-size:1.15rem}
 .osaka-plan .cost-editor{display:inline-flex;align-items:baseline;gap:3px}.osaka-plan .cost-editor input{width:5.1em;max-width:100%;font-size:16px;padding:3px 5px;text-align:right;border:1px solid #8296a6;border-radius:5px}.osaka-plan .cost-editor input[aria-invalid="true"]{border-color:#a63818}.osaka-plan .print-cost,.osaka-plan .mobile-label{display:none}
 .osaka-plan .subtotal,.osaka-plan .day-total,.osaka-plan .delivery-total{text-align:right;font-variant-numeric:tabular-nums;font-size:.89rem;margin:6px 0}.osaka-plan .delivery-total{color:#425566}.osaka-plan .subtotal{padding-top:5px;border-top:1px solid #dce4e9}.osaka-plan .day-total{padding:7px 9px;background:#edf3f7;font-weight:600}
-.osaka-plan .notice-amount{background:#fff3dc;padding:8px 12px}.plan-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}.plan-tools button{font-size:.92rem}.plan-guide{max-width:70rem;margin:0 auto 10px;color:#46586a;font-size:.86rem}
+.osaka-plan .notice-amount{background:#fff3dc;padding:8px 12px}.plan-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}.plan-tools button{font-size:.92rem}.plan-tools #approvalDownload{background:#c86b30;color:#19120d}.plan-guide{max-width:70rem;margin:0 auto 10px;color:#46586a;font-size:.86rem}
 .osaka-plan .description,.osaka-plan .product-image small{display:block;font-size:.78rem;font-weight:400;color:#52677b;margin-top:3px}
 .osaka-plan .product-image[rowspan]:not([rowspan="1"]) .photo-box{max-width:none;height:auto}.osaka-plan .product-image[rowspan]:not([rowspan="1"]) img{height:auto;max-height:180px}
 .osaka-plan .product-qty details{font-size:.78rem;font-weight:400;color:#40586e}.osaka-plan summary{cursor:pointer}.osaka-plan .product-qty details dl{margin:5px 0}.osaka-plan .product-qty details dd{font-size:.82rem}
@@ -391,10 +391,29 @@ function bindProposalEditor(report){
   document.getElementById('saveProposal').onclick=()=>save(false);
   check.onchange=()=>{if(check.checked)save(true);};
 }
+function downloadProposalHtml(report) {
+  const html = `<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(report.title)}</title>
+<style>*{box-sizing:border-box}body{margin:0;padding:clamp(8px,2vw,24px);background:#f6f7f9}${osakaPlanCss}</style>
+</head><body>${osakaApprovalBody(report, false)}</body></html>`;
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = report.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_') + '.html';
+  document.body.appendChild(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+}
+
 function renderOsakaApproval() {
   hideBar();
   const report = S.admin.approval;
-  app.innerHTML = `<style>${osakaPlanCss}</style><nav class="plan-tools" aria-label="承認資料の操作"><button class="btn-sub" id="approvalBack">提案メニューへ</button><button class="btn-sub" id="approvalDownload">PDFをダウンロード</button><button class="btn-sub" id="approvalPrint">印刷</button></nav>${proposalEditor(report)}<details class="sheet-import"><summary>発注計画表を読み込む</summary><label for="planPaste">「店舗」の見出しから「目標利益合計」の金額行までをコピーして貼り付け</label><textarea id="planPaste"></textarea><label for="ticketRate">ドリチケ1枚の換算額（円・任意）</label><input id="ticketRate" inputmode="numeric" placeholder="要確認"><button class="btn-sub" id="planRead">この大会の資料に反映</button></details>${report.sheet ? '' : '<p class="plan-guide">発注計画表を読み込むと、商品別の単価・数量と店舗別のTGTを取り込めます。</p>'}${osakaApprovalBody(report, false)}`;
+  app.innerHTML = `<style>${osakaPlanCss}</style><nav class="plan-tools" aria-label="承認資料の操作"><button class="btn-sub" id="approvalBack">提案メニューへ</button><button class="btn-sub" id="approvalDownload">HTMLをダウンロード</button><button class="btn-sub" id="approvalPdf">PDFをダウンロード</button><button class="btn-sub" id="approvalPrint">印刷</button></nav>${proposalEditor(report)}<details class="sheet-import"><summary>発注計画表を読み込む</summary><label for="planPaste">「店舗」の見出しから「目標利益合計」の金額行までをコピーして貼り付け</label><textarea id="planPaste"></textarea><label for="ticketRate">ドリチケ1枚の換算額（円・任意）</label><input id="ticketRate" inputmode="numeric" placeholder="要確認"><button class="btn-sub" id="planRead">この大会の資料に反映</button></details>${report.sheet ? '' : '<p class="plan-guide">発注計画表を読み込むと、商品別の単価・数量と店舗別のTGTを取り込めます。</p>'}${osakaApprovalBody(report, false)}`;
   document.getElementById('planRead').onclick = () => {
     try {
       const rawRate = document.getElementById('ticketRate').value.trim();
@@ -435,7 +454,16 @@ function renderOsakaApproval() {
   };
   document.getElementById('approvalBack').onclick = () => { delete S.admin.approval; S.view = 'adminList'; render(); };
   document.getElementById('approvalPrint').onclick = () => { if(ready()){updateProposalPreview(report);render();window.print();} };
-  const download = document.getElementById('approvalDownload');
+  document.getElementById('approvalDownload').onclick = () => {
+    if (!ready()) return;
+    try {
+      updateProposalPreview(report);
+      downloadProposalHtml(report);
+    } catch (error) {
+      toast('HTMLを保存できませんでした。' + errMsg(error));
+    }
+  };
+  const download = document.getElementById('approvalPdf');
   download.onclick = async () => {
     if (download.disabled || !ready()) return;
     download.disabled = true;
