@@ -4,46 +4,57 @@ const stage=$('main'), dialog=$('reportDialog'), search=new URLSearchParams(loca
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const demo=window.PORTAL_DEMO||null;
 const legacyEvent='osaka-existing';
-const eventId=demo?legacyEvent:(search.get('event') || (search.has('task')||search.has('team')?legacyEvent:''));
+let eventId=demo?legacyEvent:(search.get('event') || (search.has('task')||search.has('team')?legacyEvent:''));
 const api=(action,data={})=>demo?demo.call(action,data):portalCall(action,{event:eventId,...data});
-const memberStore='osakaPortalSession';
+const memberStore='osakaEventSessionV2';
+let entry=null,entryCode='',expiryTimer;
 const safeStore={
-  get(k){try{return sessionStorage.getItem(k)||'';}catch{return '';}},
-  put(k,v){try{if(v)sessionStorage.setItem(k,v);else sessionStorage.removeItem(k);}catch{}}
+  get(k){try{return localStorage.getItem(k)||'';}catch{return '';}},
+  put(k,v){try{if(v)localStorage.setItem(k,v);else localStorage.removeItem(k);}catch{}}
 };
 let key=demo?'demo':safeStore.get(memberStore),access=null,selectedEvent=null,model=null;
 let team=search.get('team')||'', highlight=search.get('task')||'', tab='tasks';
 let adminPin='',admin=null,adminEvents=[],managedEvent=null,invite='',noticeTimer,refreshId=0,view='home',pushOn=false;
 let rememberedDevice=null,authVersion=0,loading=!!key&&!demo,loadError='';
 function chooseEventUrl(id){const url=new URL(location.href);url.search='';url.hash='';if(id)url.searchParams.set('event',id);return url.href;}
-function eventBack(){return '<a class="link event-back" href="'+esc(chooseEventUrl(''))+'">‹ イベント一覧</a>';}
+function eventBack(){return '<button class="link event-back" data-action="logout">‹ ログアウトしてイベントを変更</button>';}
 function cards(events,attribute){
   return events.map(e=>'<button class="service-card" '+attribute+'="'+esc(e.id)+'"><strong>'+esc(e.name)+'</strong><span></span><span class="arrow" aria-hidden="true">›</span></button>').join('');
 }
-function eventChooser(){
-  setTitle(access.name);
-  stage.innerHTML='<div class="section-head"><h1>イベントを選択</h1>'+act('ログアウト','logout')+'</div>'
-    +(eventId&&!selectedEvent?'<p class="notice">指定のイベントには参加できません。参加するイベントを選んでください。</p>':'')
-    +'<section class="service" aria-label="参加イベント">'+(cards(access.events,'data-event')||'<p>参加できるイベントがありません。管理者に確認してください。</p>')+'</section>';
-}
 function managementHub(){
   setTitle('管理者');
+  const past=adminEvents.filter(e=>e.endAt&&Date.now()>=e.endAt);
   stage.innerHTML='<div class="section-head"><h1>管理者メニュー</h1>'+act('管理を終了','adminEnd')+'</div>'
-    +'<section class="panel"><h2>イベントを作成</h2><form id="createEventForm" class="form"><label>イベント名<input name="name" maxlength="80" required></label><button class="btn">作成する</button><p class="error" role="alert"></p></form></section>'
-    +'<section class="service"><h2>イベント管理</h2><p class="muted">イベントを選ぶと、メンバー・サービス・タスクを管理できます。</p>'
-    +(cards(adminEvents,'data-manage-event')||'<p>登録されているイベントはありません。</p>')+'</section>';
+    +'<section class="panel"><h2>イベントを作成</h2><form id="createEventForm" class="form"><label>イベント名<input name="name" maxlength="80" required></label><label>終了日時（日本時間）<input name="end" type="datetime-local" required></label><button class="btn">作成する</button><p class="error" role="alert"></p></form></section>'
+    +'<section class="service"><h2>イベント管理</h2>'+(cards(adminEvents.filter(e=>!past.includes(e)),'data-manage-event')||'<p>開催予定のイベントはありません。</p>')+'</section>'
+    +(past.length?'<details class="panel"><summary>終了したイベント（'+past.length+'件）</summary>'+cards(past,'data-manage-event')+'</details>':'');
 }
 function clearStaff(){
-  safeStore.put(memberStore,'');key='';access=null;model=null;selectedEvent=null;loadError='';loading=false;
+  clearTimeout(expiryTimer);entry=null;entryCode='';safeStore.put(memberStore,'');key='';access=null;model=null;selectedEvent=null;loadError='';loading=false;
   refreshId++;authVersion++;closeCamera();
 }
-async function openPortal(code){
-  const version=++authVersion;
-  const result=await api('memberEvents',{key:code});
+function enterSession(result,secret){
+  const event=result.events.find(e=>e.id===eventId)||result.events[0];
+  if(!event){clearStaff();render();msg('このイベントは終了しました。');return;}
+  if(event.id!==eventId){team='';highlight='';history.replaceState(null,'',chooseEventUrl(event.id));}
+  eventId=event.id;selectedEvent=event;access=result;key=secret;safeStore.put(memberStore,secret);
+  entry=null;entryCode='';loading=false;loadError='';view='home';render();
+  clearTimeout(expiryTimer);
+  function checkEnd(){
+    if(selectedEvent!==event||!event.endAt)return;
+    const left=event.endAt-Date.now();
+    if(left>0){expiryTimer=setTimeout(checkEnd,Math.min(left,2147483647));return;}
+    clearStaff();home();msg('このイベントは終了しました。');
+  }
+  checkEnd();
+}
+async function openPortal(secret){
+  const version=++authVersion,result=await api('memberEvents',{key:secret});
   if(version!==authVersion)return;
-  access=result;key=code;safeStore.put(memberStore,code);selectedEvent=result.events.find(e=>e.id===eventId)||null;
-  loading=false;loadError='';view='home';render();
-  if(selectedEvent)await fetchState(true);
+  if(eventId&&result.events.length&&!result.events.some(e=>e.id===eventId)){
+    clearStaff();home();return;
+  }
+  enterSession(result,secret);if(selectedEvent)await fetchState(true);
 }
 async function restorePortal(){
   const version=authVersion;
@@ -66,11 +77,13 @@ async function fetchState(show=false){
   if(!key||(!demo&&!selectedEvent)||adminPin||view==='adminLogin')return;const userKey=key,id=++refreshId;
   try{const data=await api('state',{key:userKey});if(id!==refreshId||key!==userKey||adminPin||view==='adminLogin')return;
     if(model&&JSON.stringify(model)===JSON.stringify(data)&&!show)return;
-    model=data;if(!demo)pushOn=rememberedDevice?.member===model.me.id;const lost=team&&!data.teams.some(g=>g.id===team);if(lost){team='';tab='tasks';closeCamera();}
+    model=data;if(!demo&&!rememberedDevice&&'indexedDB' in window)rememberedDevice=await portalDeviceStore('read',null,eventId).catch(()=>null);
+    if(id!==refreshId||key!==userKey)return;
+    if(!demo)pushOn=rememberedDevice?.member===model.me.id;const lost=team&&!data.teams.some(g=>g.id===team);if(lost){team='';tab='tasks';closeCamera();}
     if(!dialog.open&&tab!=='food'||show||lost)render();
   }catch(err){
     if(id!==refreshId||key!==userKey||adminPin||view==='adminLogin')return;
-    if(err.message.includes('参加コード')){clearStaff();render();msg(err.message);}
+    if(/参加コード|イベントは終了/.test(err.message)){clearStaff();render();msg(err.message);}
     else if(err.message.includes('参加していません')){model=null;await restorePortal();}
     else if(!model){loadError=err.message;render();}
     else if(show)msg(err.message);
@@ -87,9 +100,12 @@ function render(){
     setTitle('');stage.innerHTML='<section class="panel login"><h1>サービスポータルログイン</h1>'+(loadError?errorLine(loadError)+act('再読み込み','retryLogin')+act('ログイン画面に戻る','resetLogin'):'<p>ログインを確認しています…</p>')+'</section>';return;
   }
   if(!demo&&!access){
-    setTitle('');stage.innerHTML='<div class="login panel"><h1>サービスポータルログイン</h1><p class="muted">管理者から受け取った参加コードを入力してください。</p><form id="loginForm" class="form"><label>参加コード<input name="code" autocomplete="off" autocapitalize="none" spellcheck="false" required></label><button class="btn">ログイン</button><p id="loginError" role="alert" class="error">'+esc(loadError)+'</p></form><button class="link" data-action="adminLogin">管理者メニュー</button></div>';return;
+    setTitle('');
+    if(entry){
+      stage.innerHTML='<section class="login panel"><p class="event-name">'+esc(entry.event.name)+'</p><h1>スタッフ登録</h1><form id="joinForm" class="form"><label>あなたの名前<input name="name" maxlength="50" autocomplete="name" required></label><label>担当サービス<select name="team" required>'+entry.teams.map(g=>'<option value="'+esc(g.id)+'">'+esc(g.name)+'</option>').join('')+'</select></label><button class="btn">登録して入る</button><p class="error" role="alert"></p></form>'+act('コード入力に戻る','resetLogin')+'</section>';return;
+    }
+    stage.innerHTML='<div class="login panel"><h1>サービスポータルログイン</h1><form id="loginForm" class="form"><label>イベントコード<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label><button class="btn">次へ</button><p role="alert" class="error">'+esc(loadError)+'</p></form><button class="link" data-action="adminLogin">管理者メニュー</button></div>';return;
   }
-  if(!demo&&!selectedEvent){eventChooser();return;}
   if(!model){
     setTitle('');stage.innerHTML=demo?'<section class="login panel"><h1>大阪サービスポータル</h1>'+act('操作見本を開く','demoEnter',true)+'</section>':'<section class="panel login">'+eventBack()+(loadError?errorLine(loadError)+act('再読み込み','refresh'):'<p>サービスを読み込み中…</p>')+'</section>';return;
   }
@@ -128,15 +144,16 @@ function accountTools(){
 }
 function adminPage(){
   setTitle('管理者');const members=admin.members,teams=admin.teams;
-  const accounts=admin.availableAccounts||[];
-  const addAccount=accounts.length?'<label id="existingAccountRow">参加コード<select name="accountId"><option value="">新しく発行する</option>'+accounts.map(person=>'<option value="'+esc(person.id)+'">'+esc(person.name)+'（'+esc(person.origin)+'）のコードを使う</option>').join('')+'</select></label>':'';
+  const end=managedEvent?.endAt, closed=end&&Date.now()>=end;
+  const localEnd=end?new Date(end+9*3600000).toISOString().slice(0,16):'';
+  const eventInfo=managedEvent?'<section class="panel">'+(closed?'<p>このイベントは終了しました。</p>':'<h2>イベントコード</h2><code class="code">'+esc(managedEvent.code?.match(/.{1,4}/g)?.join('-')||'')+'</code>'+act('コードをコピー','copyCode'))+'<form id="endForm" class="form"><label>終了日時（日本時間）<input type="datetime-local" name="end" value="'+esc(localEnd)+'" required></label><button class="smallbtn">終了日時を保存</button><p class="error" role="alert"></p></form></section>':'';
   const opts=teams.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join('');
-  stage.innerHTML=(demo?'':'<button class="link" data-action="adminHub">‹ 管理者メニュー</button>')+'<div class="section-head"><h1>'+esc(managedEvent?.name||'ポータル管理')+'</h1>'+act('管理を終了','adminEnd')+'</div><div class="admin-grid"><section class="panel"><h2>タスクを登録</h2><form class="form" id="newTask"><label>サービス<select name="team">'+opts+'</select></label><label>タスク名<input name="title" maxlength="100" required></label><label>担当者<select name="assignee" required></select></label><label>予定日時（日本時間）<input type="datetime-local" name="due" required></label><button class="btn">登録する</button><p class="error"></p></form></section><section class="panel"><h2>チームメンバー</h2><form id="newMember" class="form"><label>メンバー<select name="id"><option value="">新規登録</option>'+members.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join('')+'</select></label>'+addAccount+'<label>名前<input name="name" required maxlength="50"></label><fieldset><legend>所属サービス</legend>'+teams.map(g=>'<label class="check"><input type="checkbox" name="team" value="'+esc(g.id)+'">'+esc(g.name)+'</label>').join('')+'</fieldset><label class="check" id="reissueRow" hidden><input type="checkbox" name="reissue">参加コードを再発行（参加する全イベントに適用）</label><button class="btn">メンバーを保存</button><p class="error"></p></form>'+(invite?'<div class="notice">本人用の参加コード（今回のみ表示）<code class="code">'+esc(invite)+'</code></div>':'')+'</section><section class="panel"><h2>サービスを追加</h2><form id="newTeam" class="form"><label>サービス名<input name="name" maxlength="50" required></label><button class="smallbtn">追加する</button><p class="error"></p></form></section></div>';
-  const form=$('newTask'),mf=$('newMember');
+  stage.innerHTML=(demo?'':'<button class="link" data-action="adminHub">‹ 管理者メニュー</button>')+'<div class="section-head"><h1>'+esc(managedEvent?.name||'ポータル管理')+'</h1>'+act('管理を終了','adminEnd')+'</div>'+eventInfo+(closed?'':'<div class="admin-grid"><section class="panel"><h2>タスクを登録</h2><form class="form" id="newTask"><label>サービス<select name="team">'+opts+'</select></label><label>タスク名<input name="title" maxlength="100" required></label><label>担当者<select name="assignee" required></select></label><label>予定日時（日本時間）<input type="datetime-local" name="due" required></label><button class="btn">登録する</button><p class="error"></p></form></section><section class="panel"><h2>サービスを追加</h2><form id="newTeam" class="form"><label>サービス名<input name="name" maxlength="50" required></label><button class="smallbtn">追加する</button><p class="error"></p></form></section></div>');
+  if(closed)return;
+  const form=$('newTask');
   const sync=()=>{form.elements.assignee.innerHTML=members.filter(m=>m.teams.includes(form.elements.team.value)).map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join('');form.querySelector('button').disabled=!form.elements.assignee.options.length;};
   sync();form.elements.team.onchange=sync;
-  if(mf.elements.accountId)mf.elements.accountId.onchange=()=>{const person=accounts.find(p=>p.id===mf.elements.accountId.value);mf.elements.name.value=person?.name||'';};
-  mf.elements.id.onchange=()=>{const m=members.find(x=>x.id===mf.elements.id.value);if(mf.elements.accountId){mf.elements.accountId.value='';mf.elements.accountId.disabled=!!m;$('existingAccountRow').hidden=!!m;}mf.elements.name.value=m?.name||'';for(const c of mf.querySelectorAll('[name=team]'))c.checked=!!m?.teams.includes(c.value);mf.elements.reissue.checked=false;$('reissueRow').hidden=!m;};
+
 }
 stage.onsubmit=async e=>{
   e.preventDefault();const f=e.target,b=f.querySelector('button[type=submit],button:not([type])'),v=Object.fromEntries(new FormData(f));b.disabled=true;
@@ -147,19 +164,34 @@ stage.onsubmit=async e=>{
     }
     if(f.id==='createEventForm'){
       const request=f.dataset.request||(f.dataset.request=crypto.randomUUID());
-      const added=await api('createEvent',{name:v.name.trim(),pin:adminPin,request});
+      const added=await api('createEvent',{name:v.name.trim(),endAt:Date.parse(v.end+':00+09:00'),pin:adminPin,request});
       if(!f.isConnected)return;
       adminEvents=[...adminEvents.filter(e=>e.id!==added.id),added];render();msg('イベントを作成しました');return;
     }
-    if(f.id==='loginForm'){await openPortal(v.code.trim());return;}
+    if(f.id==='loginForm'){
+      const result=await api('eventEntry',{code:v.code});if(!f.isConnected)return;
+      entry=result;entryCode=v.code;render();return;
+    }
+    if(f.id==='joinForm'){
+      const label=v.name.trim();
+      if(!f.dataset.secret)f.dataset.secret=(crypto.randomUUID()+crypto.randomUUID()).replace(/-/g,'');
+      const secret=f.dataset.secret;
+      const result=await api('joinEvent',{code:entryCode,key:secret,name:label,team:v.team});
+      if(!f.isConnected)return;
+      enterSession(result,secret);await fetchState(true);return;
+    }
+    if(f.id==='endForm'){
+      const events=await api('setEnd',{event:managedEvent.id,pin:adminPin,endAt:Date.parse(v.end+':00+09:00')});
+      if(!f.isConnected)return;
+      adminEvents=events;managedEvent=events.find(e=>e.id===managedEvent.id);render();msg('終了日時を保存しました');return;
+    }
     let action,fields;
     if(f.id==='newTask'){action='addTask';fields={...v,due:Date.parse(v.due+':00+09:00'),request:f.dataset.req||(f.dataset.req=crypto.randomUUID())};}
-    else if(f.id==='newMember'){action='member';fields={...v,teams:new FormData(f).getAll('team'),reissue:v.reissue==='on'};}
     else{action='addTeam';fields=v;}
     const r=await api(action,{...fields,event:managedEvent?.id||eventId,pin:adminPin});if(!f.isConnected)return;admin=r.state;invite=r.code||'';render();msg('保存しました');
   }catch(err){const line=f.querySelector('.error');if(line)line.textContent=err.message;else msg(err.message);}finally{b.disabled=false;}
 };
-stage.addEventListener('input',e=>{if(e.target.form?.id==='newTask')delete e.target.form.dataset.req;if(e.target.form?.id==='createEventForm'&&e.target.name==='name')delete e.target.form.dataset.request});
+stage.addEventListener('input',e=>{if(e.target.form?.id==='newTask')delete e.target.form.dataset.req;if(e.target.form?.id==='joinForm')delete e.target.form.dataset.secret;if(e.target.form?.id==='createEventForm')delete e.target.form.dataset.request});
 stage.onclick=async e=>{
   const b=e.target.closest('button');if(!b||b.type==='submit'&&b.form)return;
   try{
@@ -177,6 +209,7 @@ stage.onclick=async e=>{
     if(b.dataset.report){await beginReport(b.dataset.report);return}
     if(b.dataset.photo){await viewPhoto(b.dataset.photo);return}
     switch(b.dataset.action){
+      case 'copyCode':await navigator.clipboard.writeText(managedEvent.code);msg('イベントコードをコピーしました');break;
       case 'retryLogin':await restorePortal();break;
       case 'resetLogin':clearStaff();home();break;
       case 'demoEnter':if(demo){key='demo';await fetchState(true);}break;
