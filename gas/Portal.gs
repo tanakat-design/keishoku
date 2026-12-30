@@ -468,7 +468,7 @@ function portalMealRead_(a){
   portalOwn_(tournaments_(),a.event);
   portalEnsureStock_(a.event);
   const meta=portalMealMeta_(a.event);
-  return {revision:meta.revision,approved:!!meta.approved,approvedAt:meta.approvedAt||0,stockPreserved:!!meta.stockPreserved,legacyWithdrawal:!!meta.approved&&!meta.approvalUndo&&!!meta.stockVersion,draft:portalMealFile_(meta.draft)};
+  return {review:portalReviewAdminView_(meta),revision:meta.revision,approved:!!meta.approved,approvedAt:meta.approvedAt||0,stockPreserved:!!meta.stockPreserved,legacyWithdrawal:!!meta.approved&&!meta.approvalUndo&&!!meta.stockVersion,draft:portalMealFile_(meta.draft)};
 }
 function portalMealPlan_(draft,publish){
   if(!draft||!Array.isArray(draft.lines)||!draft.lines.length&&publish)throw Error('提案の品目を入力してください。');
@@ -491,6 +491,98 @@ function portalMealPlan_(draft,publish){
   }
   return {lines,products:Array.from(products.values()),sheetText:String(draft.sheetText||''),rate:String(draft.rate||'')};
 }
+
+function portalPublishMeal_(tournament,meta,plan){
+  const lines=plan.lines.map(r=>({date:r.date,name:r.name,source:r.source,stock:Number(r.stock),store:r.store,recv:hm2_(r.recv),exp:r.exp.replace('T',' ')}));
+  portalStageStock_(tournament,meta,portalMealFile_(meta.menu),{lines,products:plan.products,version:portalId_()});
+  meta.approvedAt=Date.now();delete meta.stockPreserved;
+}
+
+// リンクは大会と保存版に限定する。片方を停止してももう片方の共有は継続する。
+function portalCurrentReview_(meta){
+  const review=meta.review;
+  return review&&review.revision===meta.revision&&review.draft===meta.draft?review:null;
+}
+function portalReviewAdminView_(meta){
+  const review=portalCurrentReview_(meta);
+  return review?{grants:review.grants,accepted:review.accepted||0}:null;
+}
+function portalReviewIssue_(a){
+  admin_(a.pin);portalOwn_(tournaments_(),a.event);
+  if(!['code','link'].includes(a.mode))throw Error('共有方法を選んでください。');
+  const request=portalText_(a.request,80),plan=portalMealPlan_(a.draft,true);
+  const draft={lines:plan.lines,sheetText:plan.sheetText,rate:plan.rate};
+  return portalLock_(function(){
+    const meta=portalMealMeta_(a.event);
+    portalFinishStock_(a.event,meta);
+    const result=()=>({review:portalReviewAdminView_(meta),revision:meta.revision,approved:!!meta.approved,approvedAt:meta.approvedAt||0});
+    if(portalCurrentReview_(meta)?.issueRequest===request)return result();
+    if(meta.revision!==a.revision)throw Error('別の画面で更新されました。最新の提案を開き直してください。');
+    if(JSON.stringify(portalMealFile_(meta.draft))!==JSON.stringify(draft)){
+      meta.draft=portalMealPut_(a.event,'draft',draft);meta.revision++;meta.approved=false;delete meta.request;
+    }
+    if(!portalCurrentReview_(meta)){
+      // 共有する数値と商品説明だけを保存する。発注計画の貼付原文は共有しない。
+      const amount=n=>Number.isSafeInteger(n)?n:null;
+      const extras=(Array.isArray(a.stores)?a.stores:[]).map(g=>({
+        name:String(g.name||'').slice(0,100),qty:amount(g.qty),cost:amount(g.cost),tgt:amount(g.tgt),
+        descriptions:(Array.isArray(g.descriptions)?g.descriptions:[]).map(d=>({name:String(d.name||'').slice(0,60),text:String(d.text||'').slice(0,3000)}))
+      }));
+      meta.review={revision:meta.revision,draft:meta.draft,created:Date.now(),grants:{},extras:portalMealPut_(a.event,'review-info',extras)};
+    }
+    const review=meta.review;
+    if(!review.grants[a.mode]){
+      const grant={token:portalId_()+portalId_()};
+      if(a.mode==='code')grant.code=portalId_().slice(0,10).toUpperCase();
+      review.grants[a.mode]=grant;
+    }
+    review.issueRequest=request;
+    PropertiesService.getScriptProperties().setProperty('MEAL_PLAN_'+a.event,JSON.stringify(meta));return result();
+  });
+}
+function portalReviewStop_(a){
+  admin_(a.pin);portalOwn_(tournaments_(),a.event);
+  return portalLock_(function(){
+    const meta=portalMealMeta_(a.event),review=portalCurrentReview_(meta);
+    if(!review||a.revision!==meta.revision||!['code','link'].includes(a.mode)||review.grants[a.mode]?.token!==a.token)throw Error('共有状態が変わりました。提案を開き直してください。');
+    delete review.grants[a.mode];delete review.issueRequest;
+    PropertiesService.getScriptProperties().setProperty('MEAL_PLAN_'+a.event,JSON.stringify(meta));
+    return portalReviewAdminView_(meta);
+  });
+}
+function portalSharedMeal_(a){
+  const invalid='この承認リンクは無効です。担当者に最新のリンクをご確認ください。';
+  if(typeof a.event!=='string'||!a.event||a.event.length>100||! (/^[a-f0-9]{64}$/).test(a.token))throw Error(invalid);
+  const confirm=a.action==='acceptSharedMeal';
+  function access(){
+    const meta=portalMealMeta_(a.event),review=portalCurrentReview_(meta);
+    const grant=review&&Object.values(review.grants).find(g=>g.token===a.token);
+    if(!grant)throw Error(invalid);
+    if(grant.code){
+      if(!a.code&&!confirm)return {requiresCode:true};
+      const code=String(a.code||'').normalize('NFKC').replace(/[\s-]/g,'').toUpperCase();
+      if(code!==grant.code)throw Error('承認コードをご確認ください。');
+    }
+    const t=portalOwn_(tournaments_(),a.event);
+    if(confirm){
+      portalFinishStock_(t.id,meta);
+      if(!review.accepted){
+        if(!meta.approved)portalPublishMeal_(t,meta,portalMealPlan_(portalMealFile_(review.draft),true));
+        meta.approved=true;meta.revision++;review.revision=meta.revision;review.accepted=Date.now();
+        delete meta.request;delete review.issueRequest;
+        PropertiesService.getScriptProperties().setProperty('MEAL_PLAN_'+t.id,JSON.stringify(meta));
+        portalMenuMemo_.delete(t.id);portalFinishStock_(t.id,meta);
+      }
+      return {accepted:review.accepted};
+    }
+    const draft=portalMealFile_(review.draft);
+    return {name:t.name,created:review.created,accepted:review.accepted||0,applied:!!meta.approved,
+      rate:draft.rate,stores:portalMealFile_(review.extras),
+      lines:draft.lines.map(({date,name,store,recv,exp,stock,price,cost,img})=>({date,name,store,recv,exp,stock,price,cost,img}))};
+  }
+  return confirm?portalLock_(access):access();
+}
+
 function portalMealSave_(a){
   admin_(a.pin);const tournament=portalOwn_(tournaments_(),a.event);
   const publish=a.action==='approveMealPlan',request=portalText_(a.request,80);
@@ -503,11 +595,7 @@ function portalMealSave_(a){
     const draft={lines:plan.lines,sheetText:plan.sheetText,rate:plan.rate};
     meta.draft=portalMealPut_(a.event,'draft',draft);
     if(publish){
-      const products=plan.products;
-      const lines=plan.lines.map(r=>({date:r.date,name:r.name,source:r.source,stock:Number(r.stock),store:r.store,recv:hm2_(r.recv),exp:r.exp.replace('T',' ')}));
-      const menu={lines,products,version:portalId_()};
-      portalStageStock_(tournament,meta,portalMealFile_(meta.menu),menu);
-      meta.approvedAt=Date.now();delete meta.stockPreserved;
+      portalPublishMeal_(tournament,meta,plan);
     }
     meta.revision++;meta.request=request;meta.lastAction=a.action;meta.approved=publish;
     PropertiesService.getScriptProperties().setProperty('MEAL_PLAN_'+a.event,JSON.stringify(meta));
@@ -761,6 +849,13 @@ function portalApi_(a){
   if(!a||typeof a!=='object')throw Error('操作を指定してください。');
   if(a.action==='adminEvents'||a.action==='listEvents'){admin_(a.pin);return portalAdminEvents_();}
   if(a.action==='mealContext')return portalMealContext_(a);
+  if(a.action==='mealReviewStatus'){
+    admin_(a.pin);const meta=portalMealMeta_(a.event);
+    return {revision:meta.revision,approved:!!meta.approved,approvedAt:meta.approvedAt||0,review:portalReviewAdminView_(meta)};
+  }
+  if(a.action==='issueMealReview')return portalReviewIssue_(a);
+  if(a.action==='stopMealReview')return portalReviewStop_(a);
+  if(a.action==='readSharedMeal'||a.action==='acceptSharedMeal')return portalSharedMeal_(a);
   if(a.action==='mealPlan')return portalMealRead_(a);
   if(a.action==='withdrawMealPlan')return portalWithdrawMeal_(a);
   if(['saveMealPlan','approveMealPlan'].includes(a.action))return portalMealSave_(a);
