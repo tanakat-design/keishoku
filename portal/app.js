@@ -5,57 +5,93 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const demo=window.PORTAL_DEMO||null;
 const legacyEvent='osaka-existing';
 const eventId=demo?legacyEvent:(search.get('event') || (search.has('task')||search.has('team')?legacyEvent:''));
-const memberStore=eventId===legacyEvent?'osakaPortalMember':'osakaPortalMember:'+eventId;
-const api=(action,data={})=>demo?demo.call(action,data):portalCall(action,{...data,event:eventId});
-let catalog=null,selectedEvent=null,catalogError='',creatingEvent=false,catalogBusy=false;
-let rememberedDevice=null;
+const api=(action,data={})=>demo?demo.call(action,data):portalCall(action,{event:eventId,...data});
+const memberStore='osakaPortalSession';
+const safeStore={
+  get(k){try{return sessionStorage.getItem(k)||'';}catch{return '';}},
+  put(k,v){try{if(v)sessionStorage.setItem(k,v);else sessionStorage.removeItem(k);}catch{}}
+};
+let key=demo?'demo':safeStore.get(memberStore),access=null,selectedEvent=null,model=null;
+let team=search.get('team')||'', highlight=search.get('task')||'', tab='tasks';
+let adminPin='',admin=null,adminEvents=[],managedEvent=null,invite='',noticeTimer,refreshId=0,view='home',pushOn=false;
+let rememberedDevice=null,authVersion=0,loading=!!key&&!demo,loadError='';
 function chooseEventUrl(id){const url=new URL(location.href);url.search='';url.hash='';if(id)url.searchParams.set('event',id);return url.href;}
 function eventBack(){return '<a class="link event-back" href="'+esc(chooseEventUrl(''))+'">‹ イベント一覧</a>';}
+function cards(events,attribute){
+  return events.map(e=>'<button class="service-card" '+attribute+'="'+esc(e.id)+'"><strong>'+esc(e.name)+'</strong><span></span><span class="arrow" aria-hidden="true">›</span></button>').join('');
+}
 function eventChooser(){
-  setTitle('');
-  if(creatingEvent){
-    stage.innerHTML='<section class="panel login"><h1>イベントを作成</h1><form class="form" id="createEventForm"><label>イベント名<input name="name" maxlength="80" required></label><label>管理者PIN<input type="password" name="pin" inputmode="numeric" required></label><button class="btn">作成する</button><p class="error" role="alert"></p></form>'+act('イベント一覧に戻る','cancelEvent')+'</section>';return;
+  setTitle(access.name);
+  stage.innerHTML='<div class="section-head"><h1>イベントを選択</h1>'+act('ログアウト','logout')+'</div>'
+    +(eventId&&!selectedEvent?'<p class="notice">指定のイベントには参加できません。参加するイベントを選んでください。</p>':'')
+    +'<section class="service" aria-label="参加イベント">'+(cards(access.events,'data-event')||'<p>参加できるイベントがありません。管理者に確認してください。</p>')+'</section>';
+}
+function managementHub(){
+  setTitle('管理者');
+  stage.innerHTML='<div class="section-head"><h1>管理者メニュー</h1>'+act('管理を終了','adminEnd')+'</div>'
+    +'<section class="panel"><h2>イベントを作成</h2><form id="createEventForm" class="form"><label>イベント名<input name="name" maxlength="80" required></label><button class="btn">作成する</button><p class="error" role="alert"></p></form></section>'
+    +'<section class="service"><h2>イベント管理</h2><p class="muted">イベントを選ぶと、メンバー・サービス・タスクを管理できます。</p>'
+    +(cards(adminEvents,'data-manage-event')||'<p>登録されているイベントはありません。</p>')+'</section>';
+}
+function clearStaff(){
+  safeStore.put(memberStore,'');key='';access=null;model=null;selectedEvent=null;loadError='';loading=false;
+  refreshId++;authVersion++;closeCamera();
+}
+async function openPortal(code){
+  const version=++authVersion;
+  const result=await api('memberEvents',{key:code});
+  if(version!==authVersion)return;
+  access=result;key=code;safeStore.put(memberStore,code);selectedEvent=result.events.find(e=>e.id===eventId)||null;
+  loading=false;loadError='';view='home';render();
+  if(selectedEvent)await fetchState(true);
+}
+async function restorePortal(){
+  const version=authVersion;
+  loading=true;loadError='';render();
+  try{await openPortal(key);}
+  catch(err){
+    if(authVersion!==version+1)return;
+    if(err.message.includes('参加コード'))clearStaff();
+    loading=false;loadError=err.message;render();
   }
-  const rows=(catalog||[]).map(e=>'<button class="service-card" data-event="'+esc(e.id)+'"><strong>'+esc(e.name)+'</strong><span></span><span class="arrow" aria-hidden="true">›</span></button>').join('');
-  stage.innerHTML='<div class="section-head"><h1>イベントを選択</h1>'+act('イベントを作成','createEvent')+'</div><section class="service" aria-label="イベント一覧">'+(catalogError?errorLine(catalogError)+act('再読み込み','retryEvents'):catalog===null?'<p class="muted">イベントを読み込み中…</p>':rows||'<p>登録されているイベントはありません。</p>')+'</section>';
 }
-async function loadCatalog(){
-  if(catalogBusy)return;
-  catalogBusy=true;catalogError='';
-  try{
-    const events=await api('listEvents');catalog=events;
-    selectedEvent=events.find(e=>e.id===eventId)||null;
-    if(eventId&&!selectedEvent)catalogError='このイベントは現在選択できません。';
-  }catch(e){catalogError=e.message||'イベント一覧を読み込めませんでした。';}
-  finally{catalogBusy=false;render();}
-  if(selectedEvent&&key)await fetchState(true);
-}
-const safeStore={get(k){try{return localStorage.getItem(k)||''}catch{return ''}},put(k,v){try{if(v)localStorage.setItem(k,v);else localStorage.removeItem(k)}catch{}}};
-let key=demo?'demo':(eventId?safeStore.get(memberStore):''), model=null, team=search.get('team')||'', highlight=search.get('task')||'', tab='tasks';
-let adminPin='',admin=null,invite='',noticeTimer,refreshId=0,view='home',pushOn=false;
 const dt=n=>new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(n));
 function msg(text){$('alert').textContent=text;$('alert').hidden=false;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('alert').hidden=true,4500)}
 function act(label,id,primary=false){return '<button type="button" class="'+(primary?'btn':'smallbtn')+'" data-action="'+id+'">'+label+'</button>'}
 function errorLine(text){return '<p class="error" role="alert">'+esc(text)+'</p>'}
 function home(){team='';highlight='';view='home';tab='tasks';render()}
-$('brand').onclick=()=>{if(dialog.open)return;if(admin){view='admin';render()}else home()};
+$('brand').onclick=()=>{if(dialog.open)return;if(adminPin||admin){view=demo?'admin':'adminHub';managedEvent=null;invite='';render();}else home()};
 function setTitle(text){$('identity').textContent=text;document.title='大阪サービスポータル'}
 async function fetchState(show=false){
-  if(!key)return;const userKey=key,id=++refreshId;
-  try{const data=await api('state',{key:userKey});if(id!==refreshId||key!==userKey||admin)return;
+  if(!key||(!demo&&!selectedEvent)||adminPin||view==='adminLogin')return;const userKey=key,id=++refreshId;
+  try{const data=await api('state',{key:userKey});if(id!==refreshId||key!==userKey||adminPin||view==='adminLogin')return;
     if(model&&JSON.stringify(model)===JSON.stringify(data)&&!show)return;
     model=data;if(!demo)pushOn=rememberedDevice?.member===model.me.id;const lost=team&&!data.teams.some(g=>g.id===team);if(lost){team='';tab='tasks';closeCamera();}
     if(!dialog.open&&tab!=='food'||show||lost)render();
-  }catch(err){if(id!==refreshId||key!==userKey||view==='adminLogin')return;if(!model||err.message.includes('参加コード')){if(err.message.includes('参加コード')){key='';safeStore.put(memberStore,'');model=null;closeCamera();}view='login';render();$('loginError').textContent=err.message;}else if(show)msg(err.message)}
+  }catch(err){
+    if(id!==refreshId||key!==userKey||adminPin||view==='adminLogin')return;
+    if(err.message.includes('参加コード')){clearStaff();render();msg(err.message);}
+    else if(err.message.includes('参加していません')){model=null;await restorePortal();}
+    else if(!model){loadError=err.message;render();}
+    else if(show)msg(err.message);
+  }
 }
 function render(){
-  if(!demo && !eventId){eventChooser();return;}
-  if(!demo && !selectedEvent){setTitle('');stage.innerHTML='<section class="panel login">'+eventBack()+(catalogError?errorLine(catalogError)+act('再読み込み','retryEvents'):'<p class="muted">イベントを読み込み中…</p>')+'</section>';return;}
-  if(admin&&view==='admin'){adminPage();return}
-  if(view==='adminLogin'){setTitle(selectedEvent?.name||'管理者');stage.innerHTML='<div class="login panel">'+(demo?'':eventBack())+'<h1>管理者ログイン</h1><form id="adminForm" class="form"><label>軽食アプリの管理者PIN<input type="password" inputmode="numeric" name="pin" required></label><button class="btn">ログイン</button><p id="formError" class="error"></p></form><button class="link" data-action="back">戻る</button></div>';return}
+  if(view==='adminLogin'){
+    setTitle('管理者');
+    stage.innerHTML='<div class="login panel"><h1>管理者ログイン</h1><form id="adminForm" class="form"><label>軽食アプリの管理者PIN<input type="password" inputmode="numeric" name="pin" required></label><button class="btn">ログイン</button><p id="formError" class="error" role="alert"></p></form><button class="link" data-action="back">戻る</button></div>';return;
+  }
+  if(adminPin&&view==='adminHub'){managementHub();return;}
+  if(admin&&view==='admin'){adminPage();return;}
+  if(!demo && (loading||(key&&loadError&&!access))){
+    setTitle('');stage.innerHTML='<section class="panel login"><h1>サービスポータルログイン</h1>'+(loadError?errorLine(loadError)+act('再読み込み','retryLogin')+act('ログイン画面に戻る','resetLogin'):'<p>ログインを確認しています…</p>')+'</section>';return;
+  }
+  if(!demo&&!access){
+    setTitle('');stage.innerHTML='<div class="login panel"><h1>サービスポータルログイン</h1><p class="muted">管理者から受け取った参加コードを入力してください。</p><form id="loginForm" class="form"><label>参加コード<input name="code" autocomplete="off" autocapitalize="none" spellcheck="false" required></label><button class="btn">ログイン</button><p id="loginError" role="alert" class="error">'+esc(loadError)+'</p></form><button class="link" data-action="adminLogin">管理者メニュー</button></div>';return;
+  }
+  if(!demo&&!selectedEvent){eventChooser();return;}
   if(!model){
-    if(demo&&!key){setTitle('');stage.innerHTML='<section class="login panel"><h1>大阪サービスポータル</h1>'+act('操作見本を開く','demoEnter',true)+'</section>';return}
-    setTitle('');stage.innerHTML='<div class="login panel">'+(demo?'':eventBack()+'<p class="event-name">'+esc(selectedEvent.name)+'</p>')+'<h1>スタッフログイン</h1><p class="muted">管理者から受け取った参加コードでログインしてください。</p><form id="loginForm" class="form"><label>参加コード<input name="code" autocomplete="off" autocapitalize="none" spellcheck="false" required></label><button class="btn">ログイン</button><p id="loginError" role="alert" class="error"></p></form><button class="link" data-action="adminLogin">管理者メニュー</button></div>';return;
+    setTitle('');stage.innerHTML=demo?'<section class="login panel"><h1>大阪サービスポータル</h1>'+act('操作見本を開く','demoEnter',true)+'</section>':'<section class="panel login">'+eventBack()+(loadError?errorLine(loadError)+act('再読み込み','refresh'):'<p>サービスを読み込み中…</p>')+'</section>';return;
   }
   setTitle(model.me.name);
   if(!team){
@@ -88,59 +124,69 @@ function render(){
 }
 function accountTools(){
   const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-  return '<div class="tools">'+act(pushOn?'通知を停止':'スマホ通知を有効にする',pushOn?'pushOff':'pushOn')+act('管理者メニュー','adminLogin')+act('ログアウト','logout')+'</div>'+(ios&&!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches?'<p class="notice">iPhoneは「ホーム画面に追加」してからアプリを開き、通知を有効にしてください。</p>':'');
+  return '<div class="tools">'+act(pushOn?'通知を停止':'スマホ通知を有効にする',pushOn?'pushOff':'pushOn')+(demo?act('管理者メニュー','adminLogin'):'')+act('ログアウト','logout')+'</div>'+(ios&&!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches?'<p class="notice">iPhoneは「ホーム画面に追加」してからアプリを開き、通知を有効にしてください。</p>':'');
 }
 function adminPage(){
-  setTitle(selectedEvent?.name||'管理者');const members=admin.members,teams=admin.teams;
+  setTitle('管理者');const members=admin.members,teams=admin.teams;
+  const accounts=admin.availableAccounts||[];
+  const addAccount=accounts.length?'<label id="existingAccountRow">参加コード<select name="accountId"><option value="">新しく発行する</option>'+accounts.map(person=>'<option value="'+esc(person.id)+'">'+esc(person.name)+'（'+esc(person.origin)+'）のコードを使う</option>').join('')+'</select></label>':'';
   const opts=teams.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join('');
-  stage.innerHTML=(demo?'':eventBack())+'<div class="section-head"><h1>ポータル管理</h1>'+act('管理を終了','adminEnd')+'</div><div class="admin-grid"><section class="panel"><h2>タスクを登録</h2><form class="form" id="newTask"><label>サービス<select name="team">'+opts+'</select></label><label>タスク名<input name="title" maxlength="100" required></label><label>担当者<select name="assignee" required></select></label><label>予定日時（日本時間）<input type="datetime-local" name="due" required></label><button class="btn">登録する</button><p class="error"></p></form></section><section class="panel"><h2>チームメンバー</h2><form id="newMember" class="form"><label>メンバー<select name="id"><option value="">新規登録</option>'+members.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join('')+'</select></label><label>名前<input name="name" required maxlength="50"></label><fieldset><legend>所属サービス</legend>'+teams.map(g=>'<label class="check"><input type="checkbox" name="team" value="'+esc(g.id)+'">'+esc(g.name)+'</label>').join('')+'</fieldset><label class="check" id="reissueRow" hidden><input type="checkbox" name="reissue">参加コードを再発行</label><button class="btn">メンバーを保存</button><p class="error"></p></form>'+(invite?'<div class="notice">本人用の参加コード（今回のみ表示）<code class="code">'+esc(invite)+'</code></div>':'')+'</section><section class="panel"><h2>サービスを追加</h2><form id="newTeam" class="form"><label>サービス名<input name="name" maxlength="50" required></label><button class="smallbtn">追加する</button><p class="error"></p></form></section></div>';
+  stage.innerHTML=(demo?'':'<button class="link" data-action="adminHub">‹ 管理者メニュー</button>')+'<div class="section-head"><h1>'+esc(managedEvent?.name||'ポータル管理')+'</h1>'+act('管理を終了','adminEnd')+'</div><div class="admin-grid"><section class="panel"><h2>タスクを登録</h2><form class="form" id="newTask"><label>サービス<select name="team">'+opts+'</select></label><label>タスク名<input name="title" maxlength="100" required></label><label>担当者<select name="assignee" required></select></label><label>予定日時（日本時間）<input type="datetime-local" name="due" required></label><button class="btn">登録する</button><p class="error"></p></form></section><section class="panel"><h2>チームメンバー</h2><form id="newMember" class="form"><label>メンバー<select name="id"><option value="">新規登録</option>'+members.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join('')+'</select></label>'+addAccount+'<label>名前<input name="name" required maxlength="50"></label><fieldset><legend>所属サービス</legend>'+teams.map(g=>'<label class="check"><input type="checkbox" name="team" value="'+esc(g.id)+'">'+esc(g.name)+'</label>').join('')+'</fieldset><label class="check" id="reissueRow" hidden><input type="checkbox" name="reissue">参加コードを再発行（参加する全イベントに適用）</label><button class="btn">メンバーを保存</button><p class="error"></p></form>'+(invite?'<div class="notice">本人用の参加コード（今回のみ表示）<code class="code">'+esc(invite)+'</code></div>':'')+'</section><section class="panel"><h2>サービスを追加</h2><form id="newTeam" class="form"><label>サービス名<input name="name" maxlength="50" required></label><button class="smallbtn">追加する</button><p class="error"></p></form></section></div>';
   const form=$('newTask'),mf=$('newMember');
   const sync=()=>{form.elements.assignee.innerHTML=members.filter(m=>m.teams.includes(form.elements.team.value)).map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join('');form.querySelector('button').disabled=!form.elements.assignee.options.length;};
   sync();form.elements.team.onchange=sync;
-  mf.elements.id.onchange=()=>{const m=members.find(x=>x.id===mf.elements.id.value);mf.elements.name.value=m?.name||'';for(const c of mf.querySelectorAll('[name=team]'))c.checked=!!m?.teams.includes(c.value);mf.elements.reissue.checked=false;$('reissueRow').hidden=!m;};
+  if(mf.elements.accountId)mf.elements.accountId.onchange=()=>{const person=accounts.find(p=>p.id===mf.elements.accountId.value);mf.elements.name.value=person?.name||'';};
+  mf.elements.id.onchange=()=>{const m=members.find(x=>x.id===mf.elements.id.value);if(mf.elements.accountId){mf.elements.accountId.value='';mf.elements.accountId.disabled=!!m;$('existingAccountRow').hidden=!!m;}mf.elements.name.value=m?.name||'';for(const c of mf.querySelectorAll('[name=team]'))c.checked=!!m?.teams.includes(c.value);mf.elements.reissue.checked=false;$('reissueRow').hidden=!m;};
 }
 stage.onsubmit=async e=>{
   e.preventDefault();const f=e.target,b=f.querySelector('button[type=submit],button:not([type])'),v=Object.fromEntries(new FormData(f));b.disabled=true;
   try{
+    if(f.id==='adminForm'){
+      const events=await api('adminEvents',{pin:v.pin});if(!f.isConnected)return;
+      adminEvents=events;adminPin=v.pin;admin=null;invite='';view='adminHub';render();return;
+    }
     if(f.id==='createEventForm'){
       const request=f.dataset.request||(f.dataset.request=crypto.randomUUID());
-      const added=await api('createEvent',{name:v.name.trim(),pin:v.pin,request});
-      catalog=[...(catalog||[]).filter(e=>e.id!==added.id),added];creatingEvent=false;catalogError='';render();msg('イベントを作成しました');await loadCatalog();return;
+      const added=await api('createEvent',{name:v.name.trim(),pin:adminPin,request});
+      if(!f.isConnected)return;
+      adminEvents=[...adminEvents.filter(e=>e.id!==added.id),added];render();msg('イベントを作成しました');return;
     }
-    if(f.id==='loginForm'){const k=v.code.trim(),data=await api('state',{key:k});key=k;safeStore.put(memberStore,k);model=data;pushOn=rememberedDevice?.member===model.me.id;view='home';render();return}
-    if(f.id==='adminForm'){admin=await api('adminState',{pin:v.pin});adminPin=v.pin;invite='';view='admin';render();return}
+    if(f.id==='loginForm'){await openPortal(v.code.trim());return;}
     let action,fields;
     if(f.id==='newTask'){action='addTask';fields={...v,due:Date.parse(v.due+':00+09:00'),request:f.dataset.req||(f.dataset.req=crypto.randomUUID())};}
     else if(f.id==='newMember'){action='member';fields={...v,teams:new FormData(f).getAll('team'),reissue:v.reissue==='on'};}
     else{action='addTeam';fields=v;}
-    const r=await api(action,{...fields,pin:adminPin});admin=r.state;invite=r.code||'';render();msg('保存しました');
-  }catch(err){(f.querySelector('.error')||$('formError')).textContent=err.message;}finally{b.disabled=false;}
+    const r=await api(action,{...fields,event:managedEvent?.id||eventId,pin:adminPin});if(!f.isConnected)return;admin=r.state;invite=r.code||'';render();msg('保存しました');
+  }catch(err){const line=f.querySelector('.error');if(line)line.textContent=err.message;else msg(err.message);}finally{b.disabled=false;}
 };
 stage.addEventListener('input',e=>{if(e.target.form?.id==='newTask')delete e.target.form.dataset.req;if(e.target.form?.id==='createEventForm'&&e.target.name==='name')delete e.target.form.dataset.request});
 stage.onclick=async e=>{
   const b=e.target.closest('button');if(!b||b.type==='submit'&&b.form)return;
   try{
-    if(b.dataset.event){
-      const id=b.dataset.event;
-      safeStore.put(id===legacyEvent?'osakaPortalMember':'osakaPortalMember:'+id,'');
-      location.assign(chooseEventUrl(id));return;
+    if(b.dataset.manageEvent&&adminPin){
+      const chosen=adminEvents.find(e=>e.id===b.dataset.manageEvent);if(!chosen)return;
+      const version=++authVersion;b.disabled=true;
+      const state=await api('adminState',{pin:adminPin,event:chosen.id});
+      if(version!==authVersion||!adminPin||view!=='adminHub')return;
+      managedEvent=chosen;admin=state;invite='';view='admin';render();return;
     }
+    if(b.dataset.event&&access?.events.some(e=>e.id===b.dataset.event)){location.assign(chooseEventUrl(b.dataset.event));return;}
     if(b.dataset.team){team=b.dataset.team;tab='tasks';highlight='';render();return}
     if(b.dataset.tab){tab=b.dataset.tab;highlight='';render();return}
     if(b.dataset.start){b.disabled=true;await api('start',{key,task:b.dataset.start});await fetchState(true);return}
     if(b.dataset.report){await beginReport(b.dataset.report);return}
     if(b.dataset.photo){await viewPhoto(b.dataset.photo);return}
     switch(b.dataset.action){
-      case 'createEvent':creatingEvent=true;render();break;
-      case 'cancelEvent':creatingEvent=false;render();break;
-      case 'retryEvents':await loadCatalog();break;
+      case 'retryLogin':await restorePortal();break;
+      case 'resetLogin':clearStaff();home();break;
       case 'demoEnter':if(demo){key='demo';await fetchState(true);}break;
-      case 'back':case 'home':home();break;
-      case 'adminLogin':if(demo){admin=await api('adminState');view='admin';}else{view='adminLogin';}render();break;
-      case 'adminEnd':admin=null;adminPin='';invite='';home();if(key)await fetchState(true);break;
+      case 'back':case 'home':authVersion++;home();break;
+      case 'adminLogin':authVersion++;refreshId++;if(demo){admin=await api('adminState');view='admin';}else{view='adminLogin';}render();break;
+      case 'adminHub':authVersion++;admin=null;managedEvent=null;invite='';view='adminHub';render();break;
+      case 'adminEnd':authVersion++;admin=null;adminEvents=[];managedEvent=null;adminPin='';invite='';home();break;
       case 'refresh':await fetchState(true);break;
       case 'pushOn':case 'pushOff':b.disabled=true;await setPush(b.dataset.action==='pushOn');render();break;
-      case 'logout':if(!demo)try{await setPush(false);}catch{}safeStore.put(memberStore,'');key='';model=null;home();break;
+      case 'logout':b.disabled=true;try{if(!demo)await stopAccountNotifications();}finally{clearStaff();home();}break;
     }
   }catch(err){msg(err.message)}finally{b.disabled=false;}
 };
@@ -192,6 +238,21 @@ async function viewPhoto(id){
   catch(err){if(c===capture)$('cameraStatus').textContent=err.message;}
 }
 let registration=null;
+async function stopAccountNotifications(){
+  if(!access||!('serviceWorker' in navigator)||!('PushManager' in window))return;
+  const reg=await navigator.serviceWorker.getRegistration('./');
+  if(!reg||new URL(reg.scope).pathname!==new URL('./',location.href).pathname)return;
+  const sub=await reg.pushManager.getSubscription();if(!sub)return;
+  const ids=new Set(access.events.map(e=>e.memberId));
+  for(const d of await portalDeviceStore('list')){
+    if(!ids.has(d.member))continue;
+    const event=d.event||legacyEvent;
+    try{await api('unsubscribe',{event,key,endpoint:sub.endpoint,deviceKey:d.deviceKey});}
+    catch{ /* 通信が切れていても、この端末の通知資格情報を解除する。 */ }
+    await portalDeviceStore('clear',null,event);
+  }
+  if(!(await portalDeviceStore('list')).length)await sub.unsubscribe();
+}
 async function setPush(enable){
   if(demo){if(enable)msg('プレビューでは実際の通知を送りません。');return}
   if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window)){if(!enable)return;throw Error('対応ブラウザで開いてください。iPhoneはホーム画面から起動してください。');}
@@ -221,7 +282,7 @@ window.addEventListener('pagehide',closeCamera);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&capture?.stream){closeCamera();}else if(!document.hidden&&key&&(demo||selectedEvent)&&!admin&&!dialog.open)fetchState()});
 setInterval(()=>{if(key&&(demo||selectedEvent)&&!admin&&!dialog.open&&!document.hidden)fetchState()},30000);
 if(demo){const n=document.createElement('div');n.className='demo-tag';n.textContent='操作見本 · 架空データ／端末への通知なし';document.body.prepend(n);}
-render();if(demo){if(key)fetchState(true);}else loadCatalog();
+render();if(demo){if(key)fetchState(true);}else if(key)restorePortal();
 if(!demo&&'serviceWorker'in navigator)navigator.serviceWorker.getRegistration('./').then(async r=>{
   if(!r||new URL(r.scope).pathname!==new URL('./',location.href).pathname)return;
   registration=r;if(eventId&&await r.pushManager.getSubscription())rememberedDevice=await portalDeviceStore('read',null,eventId);pushOn=!!model&&rememberedDevice?.member===model.me.id;if(model&&!team&&!admin)render();
