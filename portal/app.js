@@ -210,7 +210,11 @@ $('mealNav').onclick=e=>{
   $('mealBack').textContent=managedEvent?'‹ イベント管理に戻る':'‹ 管理者メニューに戻る';
   $('mealStatus').textContent='';
   for(const other of frames.children)other.hidden=other.dataset.pane!==pane;
-  if(frames.querySelector('[data-pane="'+pane+'"]'))return;
+  const existing=frames.querySelector('[data-pane="'+pane+'"]');
+  if(existing){
+    if(pane==='results')existing.dispatchEvent(new Event('portal:reopen'));
+    return;
+  }
   const url=new URL('../index.html',location.href);url.searchParams.set('mealAdmin',pane);
   const frame=document.createElement('iframe');frame.dataset.pane=pane;frame.title=title;
   frame.onload=async()=>{
