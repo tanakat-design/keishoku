@@ -66,7 +66,7 @@ function portalTeams_(event) {
   if(event!==PORTAL_LEGACY_EVENT) teams.unshift({id:'food-'+event,event:event,name:'大阪軽食',food:true});
   return teams;
 }
-// ログイン前に公開する項目はイベント名とIDだけ。
+// 全イベントの一覧は管理者、スタッフには参加が許可されたイベントだけを返す。
 function portalCatalog_() {
   const list=getTournaments().list.map(function(e){return {id:e.id,name:e.name};});
   portalRows_('events').forEach(function(e){list.push({id:e.id,name:e.name});});
@@ -90,13 +90,33 @@ function portalCreateEvent_(a) {
     return event;
   });
 }
-function portalMember_(key,event) {
+function portalAccount_(key, members) {
   const hash=portalHash_(portalText_(key,100).replace(/[\s-]/g,'').toLowerCase());
-  const m=portalRows_('members').find(function(x){return x.key===hash && portalEventOf_(x)===event;});
-  if(!m)throw Error('参加コードを確認してください。');return m;
+  const account=members.find(function(m){return !m.account && m.key===hash;});
+  if(!account)throw Error('参加コードを確認してください。');
+  return account;
+}
+function portalMember_(key,event) {
+  const members=portalRows_('members'),account=portalAccount_(key,members);
+  const member=members.find(function(m){return (m.account||m.id)===account.id && portalEventOf_(m)===event;});
+  if(!member)throw Error('このイベントには参加していません。');
+  return Object.assign({},member,{generation:account.generation});
+}
+function portalMemberEvents_(key) {
+  const members=portalRows_('members'),account=portalAccount_(key,members);
+  const memberships=new Map(members.filter(function(m){return (m.account||m.id)===account.id;})
+    .map(function(m){return [portalEventOf_(m),m.id];}));
+  const events=portalCatalog_().filter(function(e){return memberships.has(e.id);})
+    .map(function(e){return {id:e.id,name:e.name,memberId:memberships.get(e.id)};});
+  return {name:account.name,events:events};
 }
 function portalAdminView_(event){
-  return {teams:portalTeams_(event),members:portalInEvent_('members',event).map(function(m){return {id:m.id,name:m.name,teams:m.teams};})};
+  const all=portalRows_('members'),members=all.filter(function(m){return portalEventOf_(m)===event;});
+  const enrolled=new Set(members.map(function(m){return m.account||m.id;}));
+  const events=new Map(portalCatalog_().map(function(e){return [e.id,e.name];}));
+  return {teams:portalTeams_(event),members:members.map(function(m){return {id:m.id,name:m.name,teams:m.teams};}),
+    availableAccounts:all.filter(function(m){return !m.account && !enrolled.has(m.id);})
+      .map(function(m){return {id:m.id,name:m.name,origin:events.get(portalEventOf_(m))||'過去のイベント'};})};
 }
 function portalAdmin_(a) {
   admin_(a.pin);
@@ -112,10 +132,25 @@ function portalAdmin_(a) {
     } else if(a.action==='member'){
       const ids=Array.isArray(a.teams)?Array.from(new Set(a.teams)):[];
       if(!ids.length)throw Error('所属サービスを選んでください。');ids.forEach(function(id){portalOwn_(teams,id);});
-      const m=a.id?portalOwn_(members,a.id):{id:portalId_(),event:event};m.name=portalText_(a.name,50);m.teams=ids;
+      const m=a.id?portalOwn_(members,a.id):{id:portalId_(),event:event};
+      let account=m;
+      if(a.accountId){
+        if(a.id)throw Error('登録済みメンバーのアカウントは変更できません。');
+        account=portalOwn_(portalRows_('members'),a.accountId);
+        if(account.account || members.some(function(x){return (x.account||x.id)===account.id;}))
+          throw Error('このメンバーはすでに登録されています。');
+        m.account=account.id;
+      }else if(m.account){
+        account=portalOwn_(portalRows_('members'),m.account);
+      }
+      m.name=portalText_(a.name||account.name,50);m.teams=ids;
       let code='';
-      if(!m.key||a.reissue===true){code=portalId_();m.key=portalHash_(code);m.generation=portalId_();}
-      portalSave_('members',m);return {state:portalAdminView_(event),code:code};
+      if(!account.key||a.reissue===true){
+        code=portalId_();account.key=portalHash_(code);account.generation=portalId_();
+      }
+      portalSave_('members',m);
+      if(account.id!==m.id && code)portalSave_('members',account);
+      return {state:portalAdminView_(event),code:code};
     } else if(a.action==='addTask'){
       const team=portalOwn_(teams,a.team), member=portalOwn_(members,a.assignee), due=Number(a.due);
       if(!member.teams.includes(team.id)||!Number.isSafeInteger(due)||due<=Date.now())throw Error('所属する担当者と未来の予定日時を指定してください。');
@@ -215,8 +250,9 @@ function portalInbox_(a){
   const read=function(){
     const d=portalOwn_(portalRows_('devices'),a.deviceId);
     if(!d.enabled||d.secret!==portalHash_(a.deviceKey||''))throw Error('通知登録が無効です。');
-    const m=portalOwn_(portalRows_('members'),d.member);
-    if(m.generation!==d.generation)throw Error('通知を登録し直してください。');
+    const members=portalRows_('members'),m=portalOwn_(members,d.member);
+    const account=m.account?portalOwn_(members,m.account):m;
+    if(account.generation!==d.generation)throw Error('通知を登録し直してください。');
     const now=Date.now(),events=portalEvents_(d,m,portalRows_('tasks'),now);
     if(a.action==='inbox')return events.slice(0,20);
     const ids=new Set(Array.isArray(a.ids)?a.ids:[]);
@@ -232,7 +268,8 @@ function portalTick_(){
     const members=new Map(portalRows_('members').map(function(m){return [m.id,m];})), tasks=portalRows_('tasks'), now=Date.now();
     return portalRows_('devices').filter(function(d){
       const m=members.get(d.member);
-      return d.enabled&&m&&d.generation===m.generation&&now-d.sent>=120000&&portalEvents_(d,m,tasks,now).length;
+      const account=m&&members.get(m.account||m.id);
+      return d.enabled&&account&&d.generation===account.generation&&now-d.sent>=120000&&portalEvents_(d,m,tasks,now).length;
     }).sort(function(a,b){return a.sent-b.sent;}).slice(0,80).map(function(d){d.sent=now;portalSave_('devices',d);return d;});
   });
   if(!batch.length)return;
@@ -250,7 +287,8 @@ function portalTick_(){
 }
 function portalApi_(a){
   if(!a||typeof a!=='object')throw Error('操作を指定してください。');
-  if(a.action==='listEvents')return portalCatalog_();
+  if(a.action==='adminEvents'||a.action==='listEvents'){admin_(a.pin);return portalCatalog_();}
+  if(a.action==='memberEvents')return portalMemberEvents_(a.key);
   if(a.action==='createEvent')return portalCreateEvent_(a);
   if(['adminState','addTeam','member','addTask'].includes(a.action))return portalAdmin_(a);
   if(['inbox','ack'].includes(a.action))return portalInbox_(a);
