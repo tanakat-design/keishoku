@@ -477,19 +477,24 @@ function portalMealPlan_(draft,publish){
     const row={date:text('date',10),name:text('name',60),store:text('store',100),recv:text('recv',5),exp:text('exp',16),
       stock:text('stock',9),price:text('price',4),cost:text('cost',10),img:text('img',49000),source:text('source',200)};
     if(row.img&&!/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(row.img))throw Error('商品写真の形式を確認してください。');
-    if(publish&&(!validDT_(row.date+' 00:00')||!row.name||!/^\d+$/.test(row.stock)||!/^\d+$/.test(row.price)||
-      row.recv&&!hm2_(row.recv)||row.exp&&!validDT_(row.exp.replace('T',' '))||row.cost&&!/^\d+$/.test(row.cost)))throw Error('販売日・品目・数量・ドリチケ枚数と時刻を確認してください。');
     return row;
   });
   const products=new Map(),keys=new Set();
-  if(publish)for(const r of lines){
+  let approvalIssue=lines.length?'':'提案の品目を入力してください。';
+  for(const r of lines){
+    if(!validDT_(r.date+' 00:00')||!r.name||!/^\d+$/.test(r.stock)||!/^\d+$/.test(r.price)||
+      r.recv&&!hm2_(r.recv)||r.exp&&!validDT_(r.exp.replace('T',' '))||r.cost&&!/^\d+$/.test(r.cost)){
+      approvalIssue='販売日・品目・数量・ドリチケ枚数と時刻を確認してください。';break;
+    }
     const key=JSON.stringify([r.date,r.store,hm2_(r.recv),r.name,r.exp]);
-    if(keys.has(key))throw Error('同じ日・店舗・便の品目が重複しています。');keys.add(key);
+    if(keys.has(key)){approvalIssue='同じ日・店舗・便の品目が重複しています。';break;}
+    keys.add(key);
     const prior=products.get(r.name);
-    if(prior&&(prior.price!==Number(r.price)||prior.img!==r.img))throw Error('同じ品目のドリチケ枚数・写真を統一してください：'+r.name);
+    if(prior&&(prior.price!==Number(r.price)||prior.img!==r.img)){approvalIssue='同じ品目のドリチケ枚数・写真を統一してください：'+r.name;break;}
     products.set(r.name,{name:r.name,price:Number(r.price),img:r.img});
   }
-  return {lines,products:Array.from(products.values()),sheetText:String(draft.sheetText||''),rate:String(draft.rate||'')};
+  if(publish&&approvalIssue)throw Error(approvalIssue);
+  return {lines,products:Array.from(products.values()),approvalIssue,sheetText:String(draft.sheetText||''),rate:String(draft.rate||'')};
 }
 
 function portalPublishMeal_(tournament,meta,plan){
@@ -507,6 +512,25 @@ function portalReviewAdminView_(meta){
   const review=portalCurrentReview_(meta);
   return review?{grants:review.grants,accepted:review.accepted||0}:null;
 }
+function portalGrantReview_(meta,event,stores,mode){
+  if(!portalCurrentReview_(meta)){
+    // 共有する数値と商品説明だけを保存する。発注計画の貼付原文は共有しない。
+    const amount=n=>Number.isSafeInteger(n)?n:null;
+    const extras=(Array.isArray(stores)?stores:[]).map(g=>({
+      name:String(g.name||'').slice(0,100),qty:amount(g.qty),cost:amount(g.cost),tgt:amount(g.tgt),
+      descriptions:(Array.isArray(g.descriptions)?g.descriptions:[]).map(d=>({name:String(d.name||'').slice(0,60),text:String(d.text||'').slice(0,3000)}))
+    }));
+    meta.review={revision:meta.revision,draft:meta.draft,created:Date.now(),grants:{},extras:portalMealPut_(event,'review-info',extras)};
+  }
+  const review=meta.review;
+  if(!review.grants[mode]){
+    const grant={token:portalId_()+portalId_()};
+    if(mode==='code')grant.code=portalId_().slice(0,10).toUpperCase();
+    review.grants[mode]=grant;
+  }
+  if(mode==='code')delete review.codeStopped;
+  return review;
+}
 function portalReviewIssue_(a){
   admin_(a.pin);portalOwn_(tournaments_(),a.event);
   if(!['code','link'].includes(a.mode))throw Error('共有方法を選んでください。');
@@ -521,21 +545,7 @@ function portalReviewIssue_(a){
     if(JSON.stringify(portalMealFile_(meta.draft))!==JSON.stringify(draft)){
       meta.draft=portalMealPut_(a.event,'draft',draft);meta.revision++;meta.approved=false;delete meta.request;
     }
-    if(!portalCurrentReview_(meta)){
-      // 共有する数値と商品説明だけを保存する。発注計画の貼付原文は共有しない。
-      const amount=n=>Number.isSafeInteger(n)?n:null;
-      const extras=(Array.isArray(a.stores)?a.stores:[]).map(g=>({
-        name:String(g.name||'').slice(0,100),qty:amount(g.qty),cost:amount(g.cost),tgt:amount(g.tgt),
-        descriptions:(Array.isArray(g.descriptions)?g.descriptions:[]).map(d=>({name:String(d.name||'').slice(0,60),text:String(d.text||'').slice(0,3000)}))
-      }));
-      meta.review={revision:meta.revision,draft:meta.draft,created:Date.now(),grants:{},extras:portalMealPut_(a.event,'review-info',extras)};
-    }
-    const review=meta.review;
-    if(!review.grants[a.mode]){
-      const grant={token:portalId_()+portalId_()};
-      if(a.mode==='code')grant.code=portalId_().slice(0,10).toUpperCase();
-      review.grants[a.mode]=grant;
-    }
+    const review=portalGrantReview_(meta,a.event,a.stores,a.mode);
     review.issueRequest=request;
     PropertiesService.getScriptProperties().setProperty('MEAL_PLAN_'+a.event,JSON.stringify(meta));return result();
   });
@@ -546,6 +556,7 @@ function portalReviewStop_(a){
     const meta=portalMealMeta_(a.event),review=portalCurrentReview_(meta);
     if(!review||a.revision!==meta.revision||!['code','link'].includes(a.mode)||review.grants[a.mode]?.token!==a.token)throw Error('共有状態が変わりました。提案を開き直してください。');
     delete review.grants[a.mode];delete review.issueRequest;
+    if(a.mode==='code')review.codeStopped=true;
     PropertiesService.getScriptProperties().setProperty('MEAL_PLAN_'+a.event,JSON.stringify(meta));
     return portalReviewAdminView_(meta);
   });
@@ -590,18 +601,25 @@ function portalMealSave_(a){
   return portalLock_(function(){
     const meta=portalMealMeta_(a.event);
     portalFinishStock_(a.event,meta);
-    if(meta.request===request)return {revision:meta.revision,approved:meta.approved,approvedAt:meta.approvedAt};
+    const result=()=>({revision:meta.revision,approved:!!meta.approved,approvedAt:meta.approvedAt||0,
+      review:portalReviewAdminView_(meta),approvalIssue:plan.approvalIssue});
+    if(meta.request===request&&meta.lastAction===a.action)return result();
     if(a.revision!==meta.revision)throw Error('別の画面で更新されました。最新の提案を開き直してください。');
     const draft={lines:plan.lines,sheetText:plan.sheetText,rate:plan.rate};
-    meta.draft=portalMealPut_(a.event,'draft',draft);
-    if(publish){
-      portalPublishMeal_(tournament,meta,plan);
+    const changed=publish||JSON.stringify(portalMealFile_(meta.draft))!==JSON.stringify(draft);
+    if(changed){
+      meta.draft=portalMealPut_(a.event,'draft',draft);
+      if(publish)portalPublishMeal_(tournament,meta,plan);
+      meta.revision++;meta.approved=publish;
     }
-    meta.revision++;meta.request=request;meta.lastAction=a.action;meta.approved=publish;
+    if(!publish&&!plan.approvalIssue&&!portalCurrentReview_(meta)?.codeStopped){
+      portalGrantReview_(meta,a.event,a.stores,'code');
+    }
+    meta.request=request;meta.lastAction=a.action;
     PropertiesService.getScriptProperties().setProperty('MEAL_PLAN_'+a.event,JSON.stringify(meta));
     portalMenuMemo_.delete(a.event);
     portalFinishStock_(a.event,meta);
-    return {revision:meta.revision,approved:meta.approved,approvedAt:meta.approvedAt||0};
+    return result();
   });
 }
 // 承認した新しい便もスタッフが売り切れ・日次締めを記録できるようにする。
