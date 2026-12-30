@@ -18,7 +18,7 @@ SRC_API=$(sed -n "s/^const API_URL = '\([^']*\)';.*/\1/p" index.html | head -1)
 
 mkdir -p tokyo
 for f in index.html pop.html order.html sw.js; do
-  sed -e "s#$SRC_API#$TOKYO_API_URL#g" \
+  sed -e '/\/\/ 大阪版のみ$/d' -e "s#$SRC_API#$TOKYO_API_URL#g" \
       -e "s#\(['\"]\)assets/#\1../assets/#g" \
       -e "s#href=\"assets/#href=\"../assets/#g" \
       "$f" > "tokyo/$f"
@@ -33,7 +33,7 @@ SRC_SHEET=$(sed -n "s/^const SPREADSHEET_ID = '\([^']*\)';.*/\1/p" gas/Code.gs |
 [ -n "$SRC_SHEET" ] || { echo "gas/Code.gs の SPREADSHEET_ID を読めない"; exit 1; }
 # setupInfo() は大阪のURL・スクリプトIDを直書きしているので、ここも東京のものに直す。
 # 直さないと「設定メモ」シートに大阪の値が並び、読んだ人が大阪のプロジェクトを触ってしまう。
-sed -e "s#$SRC_SHEET#$TOKYO_SHEET_ID#g" \
+sed -e '/\/\/ 大阪版のみ$/d' -e "s#$SRC_SHEET#$TOKYO_SHEET_ID#g" \
     -e "s#$SRC_API#$TOKYO_API_URL#g" \
     -e "s#'18bldE18xsyoErj76LxhIf60b5j7__kzLQ7pO2_AS4N_swxRCe5uY5pNQ'#'$TOKYO_SCRIPT_ID'#" \
     -e "s#'1A-MfICMYBVBkASQjoxnacHcVh7cgsppcQ8WyPD1-8Ut1eKUPj2JH47oy'#'（東京には無い。Webアプリだけで動く）'#" \

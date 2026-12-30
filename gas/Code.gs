@@ -75,6 +75,7 @@ const API = {
   adminDeleteCount: adminDeleteCount, adminDeleteTournament: adminDeleteTournament,
   getPushKey: getPushKey, savePush: savePush, deletePush: deletePush,
 };
+Object.defineProperty(API, 'portal', { get: () => portalApi_ }); // 大阪版のみ
 function doPost(e) {
   let out;
   try {
