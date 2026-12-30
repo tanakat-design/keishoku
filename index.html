@@ -1864,8 +1864,9 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 const mealRelease = encodeURIComponent(new URLSearchParams(location.search).get('v') || 'osaka-event-menu1'); // 大阪版のみ
 if (portalMealPane) window.portalMealReady = import('./portal/meal-tools.js?v=' + mealRelease).then(() => portalMealPane === 'proposal' ? import('./portal/meal-proposal.js?v=' + mealRelease) : undefined); // 大阪版のみ
-init();
-pushInit();
+if(new URLSearchParams(location.search).get('mealReview')==='1'){
+  import('./portal/meal-proposal.js?v=osaka-review1').then(()=>window.openSharedMealReview()).catch(e=>{app.textContent=netMsg(e);});
+}else{init();pushInit();}
 </script>
 </body>
 </html>
