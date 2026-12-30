@@ -423,9 +423,20 @@ function portalTick_(){
     gone.forEach(function(old){const d=devices.find(function(x){return x.id===old.id;});if(d&&d.secret===old.secret&&d.sent===old.sent){d.enabled=false;portalSave_('devices',d);}});
   });
 }
+// 日次締め済みの記録を読む。終了・非表示の大会も管理者は参照できる。
+function portalMealResults_(a){
+  admin_(a.pin);
+  if(!tournaments_().some(t=>t.id===a.event))throw Error('軽食イベントが見つかりません。');
+  const count=v=>v===''||v==null||!Number.isFinite(Number(v))?null:Number(v);
+  return rows_(SH.CLOSE).filter(r=>str_(r[0])===a.event).map(r=>({
+    date:ds_(r[2]),name:str_(r[3]),stock:count(r[4]),expired:count(r[5]),
+    consumed:count(r[6]),soldOut:rhm_(r[7])
+  }));
+}
 function portalApi_(a){
   if(!a||typeof a!=='object')throw Error('操作を指定してください。');
   if(a.action==='adminEvents'||a.action==='listEvents'){admin_(a.pin);return portalAdminEvents_();}
+  if(a.action==='mealResults')return portalMealResults_(a);
   if(a.action==='eventEntry')return portalEntry_(a);
   if(a.action==='joinEvent')return portalJoin_(a);
   if(a.action==='setEnd')return portalSetEnd_(a);

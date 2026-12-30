@@ -204,3 +204,21 @@ assert.ok(schedule.some(t=>t.id===exercise.task&&t.done&&t.hasPhoto));
 assert.ok(!schedule.some(t=>t.id===task));
 assert.ok(schedule.every(t=>!('proof' in t)&&!('photo' in t)));
 console.log('PASS: 管理者の日程一覧に予定・完了を表示、イベントの境界は翌朝7時');
+
+// 日次締めの実績は、終了・非表示の大会も管理者だけが確認できる。
+ctx.tournaments_=()=>[{id:'archived',active:false},{id:'other',active:true}];
+ctx.SH={CLOSE:'close'};
+ctx.str_=ctx.ds_=ctx.rhm_=v=>String(v??'');
+ctx.rows_=table=>{
+  assert.equal(table,'close');
+  return [['archived','','2027-02-10','テスト品目',4,0,4,'06:30','private','timestamp'],
+    ['archived','','2027-02-11','未集計','','','',null],
+    ['other','','2027-02-10','別大会',2,0,2,'']];
+};
+assert.throws(()=>api('mealResults',{event:'archived'}));
+assert.throws(()=>manage('mealResults',{event:'missing'}));
+assert.deepEqual(copy(manage('mealResults',{event:'archived'})),[
+  {date:'2027-02-10',name:'テスト品目',stock:4,expired:0,consumed:4,soldOut:'06:30'},
+  {date:'2027-02-11',name:'未集計',stock:null,expired:null,consumed:null,soldOut:''}
+]);
+console.log('PASS: 過去実績の管理者認証、大会別抽出、非表示大会、未記録とゼロの区別');
