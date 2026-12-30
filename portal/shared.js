@@ -4,14 +4,15 @@ async function portalCall(action,data={}) {
   if(!result.ok)throw Error('通信できませんでした。再度お試しください。');
   const reply=await result.json();if(!reply.ok)throw Error(reply.error||'処理を完了できませんでした。');return reply.result;
 }
-function portalDeviceStore(mode, value){
+function portalDeviceStore(mode, value, event){
+  const slot=(!event||event==='osaka-existing')?'current':'event:'+event;
   return new Promise((resolve,reject)=>{
     const req=indexedDB.open('osaka-portal-device-v1',1);
     req.onupgradeneeded=()=>req.result.createObjectStore('device');
     req.onerror=()=>reject(req.error);
     req.onsuccess=()=>{
-      const db=req.result,tx=db.transaction('device',mode==='read'?'readonly':'readwrite'),s=tx.objectStore('device');
-      const op=mode==='read'?s.get('current'):mode==='clear'?s.delete('current'):s.put(value,'current');
+      const db=req.result,tx=db.transaction('device',mode==='read'||mode==='list'?'readonly':'readwrite'),s=tx.objectStore('device');
+      const op=mode==='list'?s.getAll():mode==='read'?s.get(slot):mode==='clear'?s.delete(slot):s.put(value,slot);
       tx.oncomplete=()=>{db.close();resolve(op.result);};
       tx.onabort=tx.onerror=()=>{db.close();reject(tx.error||new Error('通知設定を保存できません。'));};
     };
