@@ -1,6 +1,7 @@
 // 大阪サービスポータル。既存の軽食シートとは別の非公開ブックを利用する。
 const PORTAL_TABLES = ['teams','members','tasks','devices','events'];
 const PORTAL_LEGACY_EVENT = 'osaka-existing';
+const PORTAL_TRIAL_EVENT='trial-osaka-notifications';
 const PORTAL_DAY = 86400000;
 function portalLock_(fn){
   return withLock_(function(){try{return fn();}finally{SpreadsheetApp.flush();}});
@@ -63,7 +64,7 @@ function portalInEvent_(table,event) {
 }
 function portalTeams_(event) {
   const teams=portalInEvent_('teams',event);
-  if(event!==PORTAL_LEGACY_EVENT) teams.unshift({id:'food-'+event,event:event,name:'大阪軽食',food:true});
+  if(event!==PORTAL_LEGACY_EVENT && event!==PORTAL_TRIAL_EVENT) teams.unshift({id:'food-'+event,event:event,name:'大阪軽食',food:true});
   return teams;
 }
 // 在庫設定の最終開催日は、軽食アプリと同じ翌朝5時（日本時間）で終了する。
@@ -242,8 +243,44 @@ function portalAdmin_(a) {
     return {state:portalAdminView_(event)};
   });
 }
+// 管理者がエディタから一度だけ試験用のイベントと待機タスクを準備する。
+function prepareOsakaNotificationTrial(){
+  const event=portalLock_(function(){
+    const saved=portalRows_('events'),id=PORTAL_TRIAL_EVENT;
+    let e=saved.find(row=>row.id===id);
+    if(!e){
+      e={id:id,name:'通知テスト（大阪）',source:'portal',code:portalNewCode_(saved),endAt:Date.now()+7*PORTAL_DAY};
+      portalSave_('events',e);
+    }
+    const team=id+'-service';
+    if(!portalInEvent_('teams',id).some(g=>g.id===team))portalSave_('teams',{id:team,event:id,name:'通知テスト',food:false});
+    if(!portalInEvent_('tasks',id).some(t=>t.id===id+'-first'))
+      portalSave_('tasks',{id:id+'-first',event:id,team:team,title:'テストタスク：通知を確認',due:0,assignee:'',owner:'',started:0,done:0});
+    return e;
+  });
+  // コードはログに出さず、このテストイベントの非公開レコードだけを案内する。
+  const sheet=portalSheet_('events'),cell=sheet.getRange(2,1,sheet.getLastRow()-1,1).createTextFinder(event.id).matchEntireCell(true).findNext();
+  console.log('通知テスト準備完了 '+sheet.getParent().getUrl().split('#')[0]+'#gid='+sheet.getSheetId()+'&range=B'+cell.getRow());
+}
+function portalScheduleTrial_(a,m){
+  const event=portalEventOf_(m);
+  if(event!==PORTAL_TRIAL_EVENT)throw Error('通知テスト用イベントで操作してください。');
+  return portalLock_(function(){
+    const d=portalOwn_(portalRows_('devices'),a.deviceId);
+    if(!d.enabled||d.member!==m.id||d.generation!==m.generation||d.secret!==portalHash_(a.deviceKey||''))
+      throw Error('このスマホの通知を有効にしてください。');
+    const tasks=portalInEvent_('tasks',event),prior=tasks.find(t=>t.assignee===m.id&&!t.done);
+    if(prior)return {task:prior.id,due:prior.due};
+    const first=portalOwn_(tasks,event+'-first'),due=Date.now()+120000;
+    if(!m.teams.includes(first.team)||portalOwn_(portalRows_('events'),event).endAt<=due)
+      throw Error('通知テストの受付は終了しました。');
+    const t=first.assignee?{id:portalId_(),event:event,team:first.team,title:first.title,started:0,done:0}:first;
+    t.assignee=m.id;t.owner=m.name;t.due=due;portalSave_('tasks',t);
+    return {task:t.id,due:due};
+  });
+}
 function portalState_(m){
-  return {me:{id:m.id,name:m.name},teams:portalTeams_(portalEventOf_(m)).filter(function(g){return m.teams.includes(g.id);}),
+  return {trial:portalEventOf_(m)===PORTAL_TRIAL_EVENT,me:{id:m.id,name:m.name},teams:portalTeams_(portalEventOf_(m)).filter(function(g){return m.teams.includes(g.id);}),
     tasks:portalRows_('tasks').filter(function(t){return portalEventOf_(t)===portalEventOf_(m)&&m.teams.includes(t.team);}).map(function(t){
       return {id:t.id,team:t.team,title:t.title,due:t.due,assignee:t.assignee,owner:t.owner,started:t.started,done:t.done};
     })};
@@ -380,6 +417,7 @@ function portalApi_(a){
   if(['inbox','ack'].includes(a.action))return portalInbox_(a);
   const m=portalMember_(a.key,a.event || PORTAL_LEGACY_EVENT);
   if(a.action==='state')return portalState_(m);
+  if(a.action==='scheduleTrial')return portalScheduleTrial_(a,m);
   if(['start','camera','finish'].includes(a.action)){
     const result=portalTaskAction_(a,m);
     if(a.action!=='camera')try{portalTick_();}catch(e){console.warn('次回の定時処理で通知を再試行します。');}
