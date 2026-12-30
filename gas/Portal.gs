@@ -468,7 +468,7 @@ function portalMealRead_(a){
   portalOwn_(tournaments_(),a.event);
   portalEnsureStock_(a.event);
   const meta=portalMealMeta_(a.event);
-  return {revision:meta.revision,approved:!!meta.approved,approvedAt:meta.approvedAt||0,draft:portalMealFile_(meta.draft)};
+  return {revision:meta.revision,approved:!!meta.approved,approvedAt:meta.approvedAt||0,stockPreserved:!!meta.stockPreserved,legacyWithdrawal:!!meta.approved&&!meta.approvalUndo&&!!meta.stockVersion,draft:portalMealFile_(meta.draft)};
 }
 function portalMealPlan_(draft,publish){
   if(!draft||!Array.isArray(draft.lines)||!draft.lines.length&&publish)throw Error('提案の品目を入力してください。');
@@ -507,9 +507,9 @@ function portalMealSave_(a){
       const lines=plan.lines.map(r=>({date:r.date,name:r.name,source:r.source,stock:Number(r.stock),store:r.store,recv:hm2_(r.recv),exp:r.exp.replace('T',' ')}));
       const menu={lines,products,version:portalId_()};
       portalStageStock_(tournament,meta,portalMealFile_(meta.menu),menu);
-      meta.approvedAt=Date.now();
+      meta.approvedAt=Date.now();delete meta.stockPreserved;
     }
-    meta.revision++;meta.request=request;meta.approved=publish;
+    meta.revision++;meta.request=request;meta.lastAction=a.action;meta.approved=publish;
     PropertiesService.getScriptProperties().setProperty('MEAL_PLAN_'+a.event,JSON.stringify(meta));
     portalMenuMemo_.delete(a.event);
     portalFinishStock_(a.event,meta);
@@ -589,10 +589,14 @@ function portalApprovalInventory_(id,previous,menu){
 }
 
 // 承認版と入力済み在庫を一緒に公開する。シート書込中もアプリはこの確定版を読む。
-function portalStageStock_(tournament,meta,previous,menu){
+function portalStageStock_(tournament,meta,previous,menu,migration=false){
+  const before=rawConfig_(tournament.id);
+  if(!migration&&previous?.lines&&!previous.stockLinked)portalLegacyStock_(previous,before);
   const days=portalApprovalInventory_(tournament.id,previous,menu);
   menu.stockLinked=true;
   meta.pendingStock=portalMealPut_(tournament.id,'inventory',{name:tournament.name,days});
+  meta.approvalUndo=portalMealPut_(tournament.id,'undo',{before,applied:meta.pendingStock,
+    menu:migration?null:meta.menu||null,approvedAt:migration?0:meta.approvedAt||0});
   meta.menu=portalMealPut_(tournament.id,'menu',menu);
   meta.stockVersion=menu.version;
 }
@@ -639,14 +643,72 @@ function portalEnsureStock_(id){
     if(!meta.pendingStock){
       const menu=portalMealFile_(meta.menu);
       if(!menu?.lines)return;
-      portalStageStock_(portalOwn_(tournaments_(),id),meta,menu,menu);
+      portalStageStock_(portalOwn_(tournaments_(),id),meta,menu,menu,true);
       PropertiesService.getScriptProperties().setProperty('MEAL_PLAN_'+id,JSON.stringify(meta));
       portalMenuMemo_.delete(id);
     }
     portalFinishStock_(id,meta);
   });
 }
+// 承認で変わった項目だけを戻す。承認後の手入力や注文・受取・締めの記録は保持する。
+function portalUndoInventory_(before,applied,current){
+  const result={};
+  for(const date of new Set([...Object.keys(before),...Object.keys(applied),...Object.keys(current)])){
+    const byName=items=>new Map((items||[]).map(i=>[i.name,i]));
+    const prev=byName(before[date]),published=byName(applied[date]),live=byName(current[date]);
+    const items=[];
+    for(const name of new Set([...prev.keys(),...live.keys()])){
+      const was=prev.get(name),after=published.get(name),now=live.get(name);
+      if(!now){if(was&&!after)items.push({...was});continue;}
+      if(!after){items.push({...now});continue;}
+      const fields=Object.keys(after).filter(k=>k!=='order'&&k!=='name');
+      if(!was&&fields.every(k=>now[k]===after[k]))continue;
+      const item={...now};
+      if(was)for(const key of fields)if(now[key]===after[key])item[key]=was[key];
+      items.push(item);
+    }
+    if(items.length){items.forEach((r,i)=>r.order=i+1);result[date]=items;}
+  }
+  return result;
+}
+
+function portalWithdrawMeal_(a){
+  admin_(a.pin);
+  const t=portalOwn_(tournaments_(),a.event),request=portalText_(a.request,80);
+  return portalLock_(function(){
+    const meta=portalMealMeta_(t.id);
+    portalFinishStock_(t.id,meta);
+    const state=()=>({revision:meta.revision,approved:!!meta.approved,approvedAt:meta.approvedAt||0,stockPreserved:!!meta.stockPreserved});
+    if(meta.request===request&&meta.lastAction==='withdraw')return state();
+    if(meta.revision!==a.revision)throw Error('別の画面で更新されました。最新の提案を開き直してください。');
+    if(!meta.approved)throw Error('この提案は承認済みではありません。');
+    const undo=portalMealFile_(meta.approvalUndo),menu=portalMealFile_(meta.menu);
+    const current=rawConfig_(t.id);
+    meta.stockPreserved=!undo&&!!menu?.stockLinked;
+    if(undo){
+      const days=portalUndoInventory_(undo.before,portalMealFile_(undo.applied).days,current);
+      meta.pendingStock=portalMealPut_(t.id,'inventory',{name:t.name,days});
+      meta.menu=undo.menu;meta.approvedAt=undo.approvedAt;
+    }else{
+      // 控えを持たない旧版で既に実在庫へ転記した分は、手入力を推測で消さず公開だけを取り下げる。
+      meta.menu=null;meta.approvedAt=0;
+      if(meta.stockPreserved){
+        const withdrawn=(menu.lines||[]).map(r=>({date:r.date,name:r.stockName||r.source||r.name}));
+        meta.menu=portalMealPut_(t.id,'withdrawn',{lines:null,products:[],withdrawn,event:t.id,version:portalId_()});
+      }
+    }
+    delete meta.approvalUndo;
+    meta.stockVersion=portalId_();meta.approved=false;meta.revision++;meta.request=request;meta.lastAction='withdraw';
+    PropertiesService.getScriptProperties().setProperty('MEAL_PLAN_'+t.id,JSON.stringify(meta));
+    portalMenuMemo_.delete(t.id);portalFinishStock_(t.id,meta);
+    return state();
+  });
+}
 function portalSaleItems_(menu,date,items){
+  if(menu?.withdrawn){
+    const hidden=new Set(menu.withdrawn.filter(r=>r.date===date).map(r=>r.name));
+    return items.filter(i=>!hidden.has(i.name));
+  }
   if(!menu||!Array.isArray(menu.lines))return items;
   return menu.lines.filter(r=>r.date===date).map(r=>{
     const stock=items.find(i=>r.stockName&&i.name===r.stockName&&i.store===r.store&&i.recv===r.recv)
@@ -661,6 +723,13 @@ function portalMenuMaster_(menu,master){
 }
 function portalEventPopList_(menu,list){
   if(!menu)return list;
+  if(menu.withdrawn){
+    const visible=new Set();
+    for(const [date,items] of Object.entries(rawConfig_(menu.event))){
+      for(const item of portalSaleItems_(menu,date,items))visible.add(popBase_(item.name));
+    }
+    list=list.filter(p=>visible.has(p.name));
+  }
   const byName=new Map(list.map(p=>[p.name,p]));
   for(const p of menu.products)byName.set(p.name,p);
   return Array.isArray(menu.lines)?menu.products:Array.from(byName.values());
@@ -693,6 +762,7 @@ function portalApi_(a){
   if(a.action==='adminEvents'||a.action==='listEvents'){admin_(a.pin);return portalAdminEvents_();}
   if(a.action==='mealContext')return portalMealContext_(a);
   if(a.action==='mealPlan')return portalMealRead_(a);
+  if(a.action==='withdrawMealPlan')return portalWithdrawMeal_(a);
   if(['saveMealPlan','approveMealPlan'].includes(a.action))return portalMealSave_(a);
   if(a.action==='mealResults')return portalMealResults_(a);
   if(a.action==='eventEntry')return portalEntry_(a);
