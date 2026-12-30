@@ -1,0 +1,327 @@
+async function openOsakaApproval(id, button) {
+  const admin = S.admin;
+  if (!admin || S.view !== 'adminList' || button.disabled) return;
+  button.disabled = true;
+  button.textContent = '読み込み中…';
+  try {
+    const list = admin.list;
+    const popItems = await call('adminPopList', admin.pin, id);
+    if (S.admin !== admin || S.view !== 'adminList' || !button.isConnected) return;
+    const tournament = list.find(t => t.id === id);
+    if (!tournament) throw new Error('このイベントが見つかりません。イベント一覧を開き直してください。');
+    const created = new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', hour12: false });
+    // 単価は大会・日・店舗・受取便・品目に紐付け、この管理者セッション中だけ保持する。
+    admin.approvalCosts ??= new Map();
+    if (!admin.approvalCosts.has(id)) admin.approvalCosts.set(id, new Map());
+    const report = {
+      title: tournament.name + ' 軽食発注案', tournament, created,
+      products: new Map(popItems.map(product => [product.name, product])),
+      costs: admin.approvalCosts.get(id), sheet: admin.approvalSheets?.get(id),
+    };
+    admin.list = list;
+    admin.approval = report;
+    S.view = 'adminApproval';
+    render();
+    window.scrollTo(0, 0);
+  } catch (e) {
+    if (button.isConnected) toast(netMsg(e));
+  } finally {
+    button.disabled = false;
+    button.textContent = '発注案を開く';
+  }
+}
+
+function osakaYen(raw) {
+  const value = String(raw ?? '').normalize('NFKC').trim();
+  const match = value.match(/^(?:[¥￥]\s*)?(\d{1,3}(?:,\d{3})+|\d+)\s*円?$/u);
+  if (!match) return null;
+  const amount = Number(match[1].replace(/,/g, ''));
+  return Number.isSafeInteger(amount) ? amount : null;
+}
+
+function osakaDayStores(day) {
+  const stores = new Map();
+  for (const item of day.items || []) {
+    const store = String(item.store || '').trim();
+    const recv = recvOf(item);
+    if (!stores.has(store)) stores.set(store, new Map());
+    const deliveries = stores.get(store);
+    if (!deliveries.has(recv)) deliveries.set(recv, { store, recv, items: [], amounts: new Set() });
+    const delivery = deliveries.get(recv);
+    delivery.items.push({ name: item.name, stock: item.stock });
+    delivery.amounts.add(String(item.amt ?? '').trim());
+  }
+  return stores;
+}
+
+function osakaPayment(delivery) {
+  // 同じ受取の全品目に便の支払金額が複製されている。額が食い違うときは加算しない。
+  const raw = Array.from(delivery.amounts);
+  const amounts = new Set(raw.map(osakaYen));
+  if (delivery.store && delivery.recv && amounts.size === 1 && !amounts.has(null)) {
+    const amount = amounts.values().next().value;
+    return { amount, label: amount.toLocaleString('ja-JP') + '円' };
+  }
+  const detail = raw.filter(Boolean).join(' ／ ');
+  return { amount: null, label: detail ? '要確認（登録額 ' + detail + '）' : '要確認' };
+}
+
+function osakaTotals() {
+  return { qty: 0, amount: 0, missing: 0, deliveries: 0 };
+}
+function osakaAddTotal(total, part) {
+  for (const field of ['qty', 'amount', 'missing', 'deliveries']) total[field] += part[field];
+}
+function osakaTotalAmount(t) {
+  if (!t.deliveries) return '要確認';
+  const yen = t.amount.toLocaleString('ja-JP') + '円';
+  if (!t.missing) return yen;
+  if (t.missing === t.deliveries) return '要確認（' + t.missing + '便）';
+  return '要確認（確認済み ' + yen + '／未確定 ' + t.missing + '便）';
+}
+function osakaReceiveOrder(hm) {
+  if (!hm) return Infinity;
+  const minutes = toMin(hm);
+  return minutes < 300 ? minutes + 1440 : minutes;
+}
+
+function osakaProductRow(report, date, delivery, item, editable) {
+  // POP設定の品目キーは末尾の受取時刻・店舗・期限の括弧を除いた名前。
+  const productKey = String(item.name || '').replace(/(（[^）]*）)+$/, '').trim();
+  const product = report.products.get(productKey);
+  const itemName = baseName(item.name || '') || '要確認';
+  const key = JSON.stringify([date, delivery.store, delivery.recv, item.name]);
+  const raw = item.unitCost ?? report.costs.get(key) ?? '';
+  const cost = osakaYen(raw);
+  const costText = cost === null ? '要確認' : cost.toLocaleString('ja-JP') + '円';
+  const tickets = String(item.tickets ?? product?.price ?? '').trim();
+  const sale = /^\d+$/.test(tickets) ? Number(tickets).toLocaleString('ja-JP') + '枚' : '要確認';
+  const img = item.image || product?.img || '';
+  const imageHtml = /^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=\s]+$/i.test(img)
+    ? `<img src="${esc(img)}" alt="${item.sharedPhotoRows > 1 ? esc(delivery.store) + 'の店頭写真' : esc(itemName) + 'の商品画像'}">` : '<span>画像未登録</span>';
+  const editor = editable ? `<span class="cost-editor"><input type="text" inputmode="numeric" autocomplete="off" aria-label="${esc(itemName)}の仕入単価（円）" data-cost-key="${esc(key)}" value="${esc(raw)}" placeholder="要確認"><span>円</span></span>` : '';
+  const shared = item.sharedPhotoRows || 1;
+  const imageCell = item.skipSharedPhoto ? '' : `<td class="product-image" rowspan="${shared}"><span class="mobile-label">商品画像</span><div class="photo-box">${imageHtml}</div>${shared > 1 ? '<small>店舗共通写真</small>' : ''}</td>`;
+  const breakdown = item.slots ? `<details><summary>便別</summary><dl>${item.slots.map(([slot, qty]) => `<div><dt>${esc(slot)}</dt><dd>${esc(qty)}個</dd></div>`).join('')}</dl></details>` : '';
+  return `<tr class="product-row">
+    <th scope="row" class="product-info"><span class="mobile-label">商品情報</span>${esc(itemName)}${item.description ? `<small class="description">${esc(item.description)}</small>` : ''}</th>
+    ${imageCell}
+    <td class="product-prices"><span class="mobile-label">値段</span><dl><div><dt>仕入単価</dt><dd>${editor}<span class="${editable ? 'print-cost' : ''}">${costText}</span></dd></div><div><dt>販売価格<span>（ドリチケ）</span></dt><dd>${sale}</dd></div></dl></td>
+    <td class="product-qty"><span class="mobile-label">個数</span><strong>${esc(item.stock)}</strong>個${breakdown}</td></tr>`;
+}
+
+function osakaApprovalBody(report, editable = false) {
+  if (report.sheet) return osakaSheetBody(report);
+  const { tournament, created } = report;
+  const total = osakaTotals();
+  let details = '';
+  const days = (tournament.days || []).slice().sort((a, b) => a.date.localeCompare(b.date));
+  for (const day of days) {
+    const dayTotal = osakaTotals();
+    let storesHtml = '';
+    for (const [store, deliveries] of osakaDayStores(day)) {
+      const storeTotal = osakaTotals();
+      let rows = '';
+      const ordered = Array.from(deliveries.values()).sort((a, b) => osakaReceiveOrder(a.recv) - osakaReceiveOrder(b.recv));
+      for (const delivery of ordered) {
+        const payment = osakaPayment(delivery);
+        const qty = delivery.items.reduce((sum, item) => sum + Number(item.stock), 0);
+        osakaAddTotal(storeTotal, { qty, amount: payment.amount ?? 0, missing: Number(payment.amount === null), deliveries: 1 });
+        const items = delivery.items.map(item => osakaProductRow(report, day.date, delivery, item, editable)).join('');
+        rows += `<section class="delivery"><h4>受取　${esc(delivery.recv || '要確認')}</h4><table><thead><tr><th scope="col">商品情報</th><th scope="col">商品画像</th><th scope="col">値段</th><th scope="col">個数</th></tr></thead><tbody>${items}</tbody></table><p class="delivery-total">便の発注金額　<span>${esc(payment.label)}</span></p></section>`;
+      }
+      osakaAddTotal(dayTotal, storeTotal);
+      storesHtml += `<section class="supplier"><h3>${esc(store || '店舗：要確認')}</h3>${rows}<p class="subtotal">店舗計　${storeTotal.qty.toLocaleString('ja-JP')}個 ／ ${esc(osakaTotalAmount(storeTotal))}</p></section>`;
+    }
+    osakaAddTotal(total, dayTotal);
+    details += `<section class="plan-day"><h2>${esc(day.date || '開催日：要確認')}</h2>${storesHtml || '<p>品目は未登録です。</p>'}<p class="day-total">日計　${dayTotal.qty.toLocaleString('ja-JP')}個 ／ ${esc(osakaTotalAmount(dayTotal))}</p></section>`;
+  }
+  return `<article class="osaka-plan"><header><p class="meta">上長承認用　作成 ${esc(created)}（日本時間）</p><h1>軽食発注案</h1><p class="event-name">${esc(tournament.name)}</p></header>
+    ${details || '<p>開催日・品目が未登録です。</p>'}<section class="finance"><h2>発注・収支のまとめ</h2><dl class="totals"><div><dt>発注予定数</dt><dd>${total.qty.toLocaleString('ja-JP')}個</dd></div><div><dt>発注予定額</dt><dd>${esc(osakaTotalAmount(total))}</dd></div></dl>
+    ${total.missing ? '<p class="notice-amount">金額が確定できない便があります。明細の「要確認」を確認してください。</p>' : ''}
+    <p class="meta">店舗別TGTと目標利益は、発注計画表を読み込むと表示されます。</p></section></article>`;
+}
+
+// 発注計画表の「店舗／ドリチケ／品目／単価」から当回の合計行までを読む。
+function parseOsakaApprovalPlan(text, ticketYen = null) {
+  const rows = parseTable(text.replace(/^\uFEFF/, ''));
+  const stores = new Map();
+  const asNumber = (v, label) => {
+    const raw = String(v ?? '').normalize('NFKC').trim();
+    const n = osakaYen(raw.replace(/^-/, ''));
+    if (n === null) throw Error(label + 'の数値を確認してください。');
+    return raw.startsWith('-') ? -n : n;
+  };
+  let header = null, block = null, footer = null;
+  const issues = [];
+  const tidy = v => String(v || '').trim();
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i], a = tidy(r[0]), c = tidy(r[2]);
+    if (a === '前回') break;
+    if (a === '店舗' && c === '品目' && tidy(r[3]) === '単価') {
+      if (block) throw Error('店舗の小計行がありません。');
+      const total = r.findIndex(v => tidy(v) === '合計');
+      const amount = r.findIndex(v => tidy(v) === '金額');
+      const tgt = r.findIndex(v => tidy(v) === 'TGT');
+      if (total <= 4 || amount < total || tgt < amount) throw Error('発注計画表の合計・金額・TGT列を確認してください。');
+      header = { slots: r.slice(4, total), total, amount, tgt }; continue;
+    }
+    if (!header) continue;
+    if (tidy(r[header.amount]) === '発注金額合計') {
+      const end = rows[i+1] || [];
+      footer = { cost: asNumber(end[header.amount], '仕入れ合計'), profit: asNumber(end[header.tgt], '目標利益') }; break;
+    }
+    if (c) {
+      if (!block) {
+        if (!a) throw Error('店舗名を確認してください。');
+        if (!stores.has(a)) stores.set(a, { name:a, items:new Map(), cost:0, tgt:0, qty:0, detailQty:0, detailCost:0, tickets:0, completeTickets:true });
+        block = { store:stores.get(a), tickets:'', qty:0, cost:0, times:new Set() };
+      }
+      if (tidy(r[1])) block.tickets = asNumber(r[1], 'ドリチケ');
+      const unitCost = asNumber(r[3], '仕入単価'), stock = asNumber(r[header.total], '個数');
+      const lineCost = asNumber(r[header.amount], '発注金額');
+      const slots = header.slots.map((t,k) => [t, tidy(r[4+k]) ? asNumber(r[4+k], '受取便の個数') : 0]).filter(([,q])=>q!==0);
+      if (slots.some(([t,q])=>!t || q<0) || stock<0 || unitCost<0 || slots.reduce((sum,[,n])=>sum+n,0)!==stock || stock*unitCost!==lineCost) throw Error(c+'の数量・金額が明細と合計で一致しません。');
+      const key = JSON.stringify([c,unitCost,block.tickets]);
+      const item = block.store.items.get(key) || { name:c, stock:0, unitCost, tickets:block.tickets, slots:new Map() };
+      item.stock += stock;
+      for(const [t,q] of slots) item.slots.set(t,(item.slots.get(t)||0)+q);
+      block.store.items.set(key,item); block.qty+=stock; block.cost+=lineCost;
+      slots.forEach(([slot])=>block.times.add(String(slot).split(/\s+/).pop()));
+      if(block.tickets==='') block.store.completeTickets=false;
+      else block.store.tickets+=stock*block.tickets;
+      continue;
+    }
+    if (block && tidy(r[header.tgt]) !== '') {
+      const qty=asNumber(r[header.total],'店舗の個数'), cost=asNumber(r[header.amount],'店舗の仕入れ');
+      if (qty!==block.qty || cost!==block.cost) issues.push({store:block.store.name,times:[...block.times].join('・'),qty,cost,detailQty:block.qty,detailCost:block.cost});
+      block.store.detailQty+=block.qty; block.store.detailCost+=block.cost;
+      block.store.qty+=qty; block.store.cost+=cost; block.store.tgt+=asNumber(r[header.tgt],'店舗のTGT');
+      block=null;
+    }
+  }
+  if (!footer || block || !stores.size) throw Error('見出し「店舗」から「発注金額合計・目標利益合計」の金額行までを貼り付けてください。');
+  const groups = Array.from(stores.values());
+  if(groups.reduce((s,g)=>s+g.cost,0)!==footer.cost || groups.reduce((s,g)=>s+g.tgt,0)!==footer.profit) throw Error('店舗小計と全体合計が一致しません。');
+  for (const group of groups) {
+    group.items=Array.from(group.items.values());
+    for (const item of group.items) item.slots=Array.from(item.slots).sort(([a],[b])=>a.localeCompare(b,'ja',{numeric:true}));
+  }
+  return { stores:groups, cost:footer.cost, profit:footer.profit, issues, ticketYen };
+}
+
+function osakaSheetBody(report) {
+  const plan=report.sheet, fmt=n=>n.toLocaleString('ja-JP');
+  const dates=[...new Set(plan.stores.flatMap(store=>store.items.flatMap(item=>item.slots.map(([slot])=>String(slot).split(/\s+/)[0]))))].sort((a,b)=>a.localeCompare(b,'ja',{numeric:true}));
+  const period=dates.length ? dates[0]+(dates.length>1?'〜'+dates[dates.length-1]:'')+'　／　' : '';
+  const qty=plan.stores.reduce((sum,store)=>sum+store.qty,0);
+  const detailQty=plan.stores.reduce((n,g)=>n+g.detailQty,0), detailCost=plan.stores.reduce((n,g)=>n+g.detailCost,0);
+  const canCheck=Number.isSafeInteger(plan.ticketYen)&&plan.ticketYen>0&&plan.stores.every(g=>g.completeTickets);
+  const sales=canCheck ? plan.stores.reduce((n,g)=>n+g.tickets*plan.ticketYen,0) : null;
+  const diff=plan.issues.length || (canCheck && sales-detailCost!==plan.profit);
+  const warning=diff ? `<div class="notice-amount"><b>要確認</b>　${plan.issues.map(i=>`${esc(i.store)} ${esc(i.times)}便の原表小計は${fmt(i.qty)}個・${fmt(i.cost)}円、商品明細は${fmt(i.detailQty)}個・${fmt(i.detailCost)}円。`).join(' ')}<br>商品明細の再計算　${fmt(detailQty)}個 ／ 仕入れ ${fmt(detailCost)}円 ／ 目標利益 ${canCheck?fmt(sales-detailCost)+'円':'要確認'}。</div>` : '';
+  const rateNote=canCheck ? `ドリチケ1枚＝${fmt(plan.ticketYen)}円で、全数販売した場合。` : '';
+  const sections=plan.stores.map(store=>{
+    const items=store.items.map(item=>osakaProductRow(report,'',{store:store.name,recv:''},item,false)).join('');
+    return `<section class="supplier"><h2>${esc(store.name)}</h2><table><thead><tr><th scope="col">商品情報</th><th scope="col">商品画像</th><th scope="col">値段</th><th scope="col">個数</th></tr></thead><tbody>${items}</tbody></table></section>`;
+  }).join('');
+  const moneyRows=plan.stores.map(store=>`<tr><th scope="row">${esc(store.name)}</th><td>${fmt(store.qty)}個</td><td>${fmt(store.cost)}円</td><td>${fmt(store.tgt)}円</td></tr>`).join('');
+  return `<article class="osaka-plan"><header><p class="meta">上長承認用</p><h1>${esc(report.tournament.name)}　軽食発注案</h1><p class="event-name">${esc(period)}${plan.stores.length}店舗・${plan.stores.reduce((n,g)=>n+g.items.length,0)}品目</p></header>${sections}
+    <section class="finance"><h2>発注・収支のまとめ</h2><p class="meta">原表の店舗別小計。${esc(rateNote)}</p><div class="finance-scroll"><table class="finance-table"><thead><tr><th>店舗</th><th>発注数</th><th>仕入れ合計</th><th>TGT（目標利益）</th></tr></thead><tbody>${moneyRows}</tbody><tfoot><tr><th>原表合計</th><td>${fmt(qty)}個</td><td>${fmt(plan.cost)}円</td><td>${fmt(plan.profit)}円</td></tr></tfoot></table></div>
+    <p class="result-line">目標売上 <b>${fmt(plan.cost+plan.profit)}円</b> − 仕入れ合計 <b>${fmt(plan.cost)}円</b> ＝ 目標利益 <b>${fmt(plan.profit)}円</b></p>
+    ${warning}${plan.note ? `<p class="meta">${esc(plan.note)}</p>` : ''}</section></article>`;
+}
+
+const osakaPlanCss = `
+#app:has(.osaka-plan){max-width:1176px}
+.osaka-plan,.plan-tools{max-width:70rem;margin:0 auto;color:#213347;font:16px/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
+.osaka-plan{background:white;border:1px solid #d5e0e6;border-radius:12px;padding:clamp(14px,3vw,32px)}
+.osaka-plan header{border-bottom:1px solid #d5e0e6;padding-bottom:14px}.osaka-plan h1{font-size:1.7rem;margin:.15em 0;font-weight:700}.osaka-plan .event-name{margin:0;font-size:1.05rem}
+.osaka-plan .meta,.osaka-plan dt{font-size:.8rem;color:#485d70}.osaka-plan .meta{margin:0}
+.osaka-plan .totals{display:grid;grid-template-columns:1fr 2fr;gap:14px;background:#edf4f9;border-radius:8px;padding:14px 18px;margin:16px 0}
+.osaka-plan dd{margin:0}.osaka-plan .totals dd{font-size:1.15rem;font-weight:650}
+.osaka-plan h2{margin:24px 0 10px;border-bottom:2px solid #567594;padding-bottom:5px;font-size:1.2rem}
+.osaka-plan h3{margin:16px 0 4px;font-size:1.08rem}.osaka-plan h4{margin:8px 0;font-size:.92rem;color:#41596d}
+.osaka-plan table{width:100%;table-layout:fixed;border-collapse:collapse}.osaka-plan th,.osaka-plan td{text-align:left;vertical-align:middle;padding:10px 8px;border-bottom:1px solid #dce4e9}
+.osaka-plan thead{background:#f1f5f8;font-size:.8rem;color:#475e71}.osaka-plan thead th{padding:7px 8px}.osaka-plan thead th:nth-child(1){width:27%}.osaka-plan thead th:nth-child(2){width:24%}.osaka-plan thead th:nth-child(3){width:35%}.osaka-plan thead th:last-child{width:14%;text-align:right}
+.osaka-plan .product-info{font-size:1.05rem}.osaka-plan .photo-box{display:grid;place-items:center;width:100%;max-width:152px;height:84px;background:#f4f6f7;color:#5c6973;border-radius:6px;font-size:.78rem}.osaka-plan .photo-box img{display:block;width:100%;height:100%;max-height:84px;object-fit:contain}
+.osaka-plan .product-prices dl{margin:0}.osaka-plan .product-prices dl>div{display:flex;align-items:baseline;justify-content:space-between;gap:5px}.osaka-plan .product-prices dt span{display:inline-block}.osaka-plan .product-prices dd{font-size:.94rem;text-align:right}.osaka-plan td.product-qty{text-align:right;font-variant-numeric:tabular-nums}.osaka-plan .product-qty strong{font-size:1.15rem}
+.osaka-plan .cost-editor{display:inline-flex;align-items:baseline;gap:3px}.osaka-plan .cost-editor input{width:5.1em;max-width:100%;font-size:16px;padding:3px 5px;text-align:right;border:1px solid #8296a6;border-radius:5px}.osaka-plan .cost-editor input[aria-invalid="true"]{border-color:#a63818}.osaka-plan .print-cost,.osaka-plan .mobile-label{display:none}
+.osaka-plan .subtotal,.osaka-plan .day-total,.osaka-plan .delivery-total{text-align:right;font-variant-numeric:tabular-nums;font-size:.89rem;margin:6px 0}.osaka-plan .delivery-total{color:#425566}.osaka-plan .subtotal{padding-top:5px;border-top:1px solid #dce4e9}.osaka-plan .day-total{padding:7px 9px;background:#edf3f7;font-weight:600}
+.osaka-plan .notice-amount{background:#fff3dc;padding:8px 12px}.plan-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}.plan-tools button{font-size:.92rem}.plan-guide{max-width:70rem;margin:0 auto 10px;color:#46586a;font-size:.86rem}
+.osaka-plan .description,.osaka-plan .product-image small{display:block;font-size:.78rem;font-weight:400;color:#52677b;margin-top:3px}
+.osaka-plan .product-image[rowspan]:not([rowspan="1"]) .photo-box{max-width:none;height:auto}.osaka-plan .product-image[rowspan]:not([rowspan="1"]) img{height:auto;max-height:180px}
+.osaka-plan .product-qty details{font-size:.78rem;font-weight:400;color:#40586e}.osaka-plan summary{cursor:pointer}.osaka-plan .product-qty details dl{margin:5px 0}.osaka-plan .product-qty details dd{font-size:.82rem}
+.osaka-plan .finance{margin-top:32px}.osaka-plan .finance-scroll{overflow-x:auto}.osaka-plan .finance-table{min-width:410px;font-variant-numeric:tabular-nums}.osaka-plan .finance-table td,.osaka-plan .finance-table thead th:not(:first-child){text-align:right}.osaka-plan .finance-table thead th:first-child{width:38%}.osaka-plan .finance-table thead th:not(:first-child){width:auto}.osaka-plan .finance-table tfoot{background:#e8f2fa;font-weight:650}.osaka-plan .result-line{margin:14px 0 2px;text-align:right}.sheet-import{max-width:70rem;margin:8px auto 12px}.sheet-import textarea{height:5em}
+@media screen and (max-width:620px){
+ .osaka-plan .totals{padding:10px;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr)}
+ .osaka-plan .supplier table,.osaka-plan .supplier tbody{display:block}.osaka-plan .supplier thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+ .osaka-plan .product-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(52px,1fr);gap:9px 12px;border:1px solid #d5e0e6;border-radius:8px;margin:7px 0;padding:12px}
+ .osaka-plan .product-row>*{display:block;border:0;padding:0}.osaka-plan .product-info,.osaka-plan .product-image{grid-column:1/-1}
+ .osaka-plan .mobile-label{display:block;color:#506171;font-size:.73rem;font-weight:500;margin-bottom:3px}.osaka-plan .photo-box{width:100%;max-width:none;height:112px}.osaka-plan .photo-box img{max-height:112px}
+ .osaka-plan .product-prices dl>div{display:block}.osaka-plan .product-prices dl>div+div{margin-top:4px}.osaka-plan .product-prices dd{text-align:left}
+}
+@media print{
+ @page{margin:12mm}html,body{background:white!important}#bar,#toast,#alerts,.plan-tools,.plan-guide,.sheet-import,.osaka-plan .cost-editor{display:none!important}
+ #app{max-width:none;padding:0!important}.osaka-plan{max-width:none;border:0;padding:0;font-size:10pt}.osaka-plan .print-cost{display:inline}
+ .osaka-plan h2,.osaka-plan h3,.osaka-plan h4,.osaka-plan thead{break-after:avoid}.osaka-plan tr,.osaka-plan .totals{break-inside:avoid}.osaka-plan thead{display:table-header-group}
+ .osaka-plan .photo-box,.osaka-plan .photo-box img{height:56px;max-height:56px}.osaka-plan .subtotal,.osaka-plan .day-total,.osaka-plan .delivery-total{break-before:avoid}
+}
+`;
+
+function renderOsakaApproval() {
+  hideBar();
+  const report = S.admin.approval;
+  app.innerHTML = `<style>${osakaPlanCss}</style><nav class="plan-tools" aria-label="承認資料の操作"><button class="btn-sub" id="approvalBack">一覧へ戻る</button><button class="btn-sub" id="approvalDownload">HTMLを保存</button><button class="btn-sub" id="approvalPrint">印刷・PDF保存</button></nav><details class="sheet-import"><summary>発注計画表を読み込む</summary><label for="planPaste">「店舗」の見出しから「目標利益合計」の金額行までをコピーして貼り付け</label><textarea id="planPaste"></textarea><label for="ticketRate">ドリチケ1枚の換算額（円・任意）</label><input id="ticketRate" inputmode="numeric" placeholder="要確認"><button class="btn-sub" id="planRead">この大会の資料に反映</button></details>${report.sheet ? '' : '<p class="plan-guide">仕入単価は入力できます。発注計画表を読み込むと、商品別の単価・数量と店舗別のTGTを反映します。</p>'}${osakaApprovalBody(report, true)}`;
+  document.getElementById('planRead').onclick = () => {
+    try {
+      const rawRate = document.getElementById('ticketRate').value.trim();
+      const rate = osakaYen(rawRate);
+      if (rawRate && !(rate > 0)) throw Error('ドリチケの換算額を確認してください。');
+      const plan = parseOsakaApprovalPlan(document.getElementById('planPaste').value, rate);
+      S.admin.approvalSheets ??= new Map();
+      S.admin.approvalSheets.set(report.tournament.id, plan);
+      report.sheet = plan;
+      render();
+    } catch (error) { toast(errMsg(error)); }
+  };
+  const sheet = app.querySelector('.osaka-plan');
+  const updateCost = input => {
+    const value = input.value.trim();
+    const cost = osakaYen(value);
+    const invalid = value !== '' && cost === null;
+    input.setCustomValidity(invalid ? '仕入単価は0以上の整数（円）で入力してください。' : '');
+    input.setAttribute('aria-invalid', String(invalid));
+    input.closest('dd').querySelector('.print-cost').textContent = cost === null ? '要確認' : cost.toLocaleString('ja-JP') + '円';
+    if (value) report.costs.set(input.dataset.costKey, value);
+    else report.costs.delete(input.dataset.costKey);
+  };
+  sheet.oninput = event => {
+    if (event.target.matches('input[data-cost-key]')) updateCost(event.target);
+  };
+  const ready = () => {
+    sheet.querySelectorAll('input[data-cost-key]').forEach(updateCost);
+    const invalid = sheet.querySelector('input:invalid');
+    if (invalid) invalid.reportValidity();
+    return !invalid;
+  };
+  document.getElementById('approvalBack').onclick = () => { delete S.admin.approval; S.view = 'adminList'; render(); };
+  document.getElementById('approvalPrint').onclick = () => { if (ready()) window.print(); };
+  document.getElementById('approvalDownload').onclick = () => { if (ready()) downloadOsakaApproval(); };
+}
+
+function downloadOsakaApproval() {
+  const { title } = S.admin.approval;
+  const body = osakaApprovalBody(S.admin.approval);
+  const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>body{margin:0;padding:12px;background:#f6f7f9}*{box-sizing:border-box}${osakaPlanCss}</style></head><body>${body}</body></html>`;
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_') + '.html';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+Object.assign(window, { openOsakaApproval, renderOsakaApproval });

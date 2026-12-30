@@ -77,6 +77,22 @@ function dayTime(at){
   const nextMorning=(at+jstMs)%dayMs<cutoffMs;
   return (nextMorning?'翌 ':'')+hourFormat.format(at);
 }
+const selectedDays=new Map();
+const taskDay=at=>at?String(operationDay(at)):'none';
+const tabDateFormat=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',weekday:'short'});
+const dateLabel=day=>day==='none'?'日時未設定':tabDateFormat.format(Number(day)*dayMs);
+function daySelector(scope,times,preferred){
+  const days=[...new Set(times.map(taskDay))].sort((a,b)=>a==='none'?1:b==='none'?-1:Number(a)-Number(b));
+  const today=operationDay(Date.now());
+  const day=[preferred,selectedDays.get(scope),String(today)].find(value=>days.includes(value))
+    ??days.find(value=>value!=='none'&&Number(value)>today)??days.filter(value=>value!=='none').pop()??days[0];
+  const tabs=days.map(value=>'<button type="button" role="tab" data-day="'+value+'" aria-selected="'+(day===value)+'" tabindex="'+(day===value?'0':'-1')+'" id="day-tab-'+value+'" aria-controls="day-content">'+esc(dateLabel(value))+'</button>').join('');
+  return {day,tabs:tabs?'<div role="tablist" aria-label="タスクの日程" class="day-tabs" data-day-scope="'+esc(scope)+'">'+tabs+'</div>':'',
+    panel:day?' id="day-content" role="tabpanel" aria-labelledby="day-tab-'+day+'"':''};
+}
+function staffDayScope(){return JSON.stringify([eventId,team,tab]);}
+function adminDayScope(){return JSON.stringify(['admin',managedEvent.id]);}
+function wrapDayList(selection,content){return selection.tabs+'<div'+selection.panel+'>'+content+'</div>';}
 function dailySections(items,timeOf,card,newestFirst=false){
   const groups=new Map(),unscheduled=[];
   const sorted=items.slice().sort((a,b)=>(timeOf(a)-timeOf(b))*(newestFirst?-1:1));
@@ -148,7 +164,7 @@ function msg(text){$('alert').textContent=text;$('alert').hidden=false;clearTime
 function act(label,id,primary=false){return '<button type="button" class="'+(primary?'btn':'smallbtn')+'" data-action="'+id+'">'+label+'</button>'}
 function errorLine(text){return '<p class="error" role="alert">'+esc(text)+'</p>'}
 function home(){team='';highlight='';view='home';tab='tasks';render()}
-$('brand').onclick=()=>{if(dialog.open)return;if(adminPin||admin){view=demo?'admin':'adminHub';managedEvent=null;invite='';render();}else home()};
+$('brand').onclick=()=>{if(dialog.open)return;if(adminPin||admin){returnFromMeals();view=demo?'admin':'adminHub';managedEvent=null;invite='';render();}else home()};
 function setTitle(text){$('identity').textContent=text;document.title='大阪サービスポータル'}
 async function fetchState(show=false){
   if(!key||(!demo&&!selectedEvent)||adminPin||view==='adminLogin')return;const userKey=key,id=++refreshId;
@@ -166,7 +182,54 @@ async function fetchState(show=false){
     else if(show)msg(err.message);
   }
 }
-function render(){renderPage();mountReportPhotos();}
+const mealLabels={stock:'軽食管理',proposal:'軽食提案',results:'過去実績'};
+let mealPane='',mealContext=null;
+function syncMealNavigation(){
+  const allowed=Boolean(adminPin&&(view==='adminHub'||view==='admin'));
+  if(!allowed||mealContext!==(managedEvent?.id||'')){
+    $('mealFrames').replaceChildren();mealPane='';mealContext=managedEvent?.id||'';
+  }
+  $('mealNav').hidden=!allowed;
+  document.body.classList.toggle('meal-admin',allowed);
+  stage.hidden=Boolean(allowed&&mealPane);
+  $('mealWorkspace').hidden=!stage.hidden;
+  for(const b of $('mealNav').querySelectorAll('button')){
+    if(b.dataset.meal===mealPane)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+  }
+}
+function returnFromMeals(){
+  mealPane='';syncMealNavigation();
+}
+$('mealBack').onclick=returnFromMeals;
+$('mealNav').onclick=e=>{
+  const pane=e.target.closest('[data-meal]')?.dataset.meal;
+  if(!Object.hasOwn(mealLabels,pane)||!adminPin||!['admin','adminHub'].includes(view))return;
+  mealPane=pane;syncMealNavigation();
+  const title=mealLabels[pane],frames=$('mealFrames');
+  $('mealTitle').textContent=title;
+  $('mealBack').textContent=managedEvent?'‹ イベント管理に戻る':'‹ 管理者メニューに戻る';
+  $('mealStatus').textContent='';
+  for(const other of frames.children)other.hidden=other.dataset.pane!==pane;
+  if(frames.querySelector('[data-pane="'+pane+'"]'))return;
+  const url=new URL('../index.html',location.href);url.searchParams.set('mealAdmin',pane);
+  const frame=document.createElement('iframe');frame.dataset.pane=pane;frame.title=title;
+  frame.onload=async()=>{
+    if(!frame.isConnected||!adminPin)return;
+    try{
+      const child=frame.contentWindow;
+      if(child.location.href!==url.href||!child.portalMealReady)throw Error();
+      await child.portalMealReady;
+      if(!frame.isConnected||!adminPin||child.location.href!==url.href)return;
+      await child.openPortalMealArea(adminPin,mealContext);
+    }catch{
+      if(!frame.isConnected)return;
+      frame.remove();
+      if(mealPane===pane)$('mealStatus').textContent='画面を開けませんでした。下の「'+title+'」を押して再読み込みしてください。';
+    }
+  };
+  frame.src=url.href;frames.append(frame);
+};
+function render(){renderPage();syncMealNavigation();mountReportPhotos();}
 function renderPage(){
   if(view==='adminLogin'){
     setTitle('管理者');
@@ -203,15 +266,19 @@ function renderPage(){
     body='<iframe src="'+(demo?'https://tanakat-design.github.io/keishoku/':'../index.html')+'" title="大阪軽食在庫管理アプリ"></iframe>';
   }else if(tab==='history'){
     const events=items.flatMap(t=>[[t.started,'開始'],[t.done,'完了']].filter(([at])=>at).map(([at,status])=>({at,status,t}))).sort((a,b)=>b.at-a.at);
-    body='<section class="panel"><h2>チームの活動履歴</h2>'+(dailySections(events,e=>e.at,({at,status,t})=>'<article class="event"><small>'+esc(dayTime(at))+'　'+esc(t.owner)+'</small><p>'+esc(t.title)+' · '+status+'</p>'+(status==='完了'?reportFigure(t):'')+'</article>',true)||'<p class="muted">まだ開始・完了の記録はありません。</p>')+'</section>';
+    const selection=daySelector(staffDayScope(),events.map(e=>e.at));
+    body='<section class="panel"><h2>チームの活動履歴</h2>'+wrapDayList(selection,dailySections(events.filter(e=>taskDay(e.at)===selection.day),e=>e.at,({at,status,t})=>'<article class="event"><small>'+esc(dayTime(at))+'　'+esc(t.owner)+'</small><p>'+esc(t.title)+' · '+status+'</p>'+(status==='完了'?reportFigure(t):'')+'</article>',true)||'<p class="muted">まだ開始・完了の記録はありません。</p>')+'</section>';
   }else{
     const row=t=>{
       const done=!!t.done,started=!!t.started,mine=t.assignee===model.me.id;
       const tools=done?reportFigure(t):mine?'<button class="btn" '+(started?'data-report':'data-start')+'="'+esc(t.id)+'">'+(started?'撮影して完了報告':'タスクを実行')+'</button>':'';
       return '<article id="task-'+esc(t.id)+'" class="task '+(highlight===t.id?'focus-task':'')+'"><div class="task-head"><h4>'+esc(t.title)+'</h4><span class="status '+(done?'done':started?'active':'')+'">'+(done?'完了':started?'実行中':'未開始')+'</span></div><p class="muted fine">'+(t.due?esc(dayTime(t.due))+' 予定　担当 '+esc(t.owner):'サービス一覧の「実行テストを開く」から担当できます。')+'</p>'+(tools?'<div class="actions">'+tools+'</div>':'')+'</article>';
     };
-    const remaining=items.filter(t=>!t.done).length;
-    body='<div class="section-head"><h2>タスク日程</h2>'+act('更新','refresh')+'</div><p class="muted fine">朝7時切替　·　未完了 '+remaining+'件</p>'+(dailySections(items,t=>t.due,row)||'<p class="empty">タスクはまだありません。</p>');
+    const target=highlight&&items.find(t=>t.id===highlight);
+    const selection=daySelector(staffDayScope(),items.map(t=>t.due),target?taskDay(target.due):undefined);
+    const visible=items.filter(t=>taskDay(t.due)===selection.day);
+    const remaining=visible.filter(t=>!t.done).length;
+    body='<div class="section-head"><h2>タスク日程</h2>'+act('更新','refresh')+'</div><p class="muted fine">朝7時切替　·　選択日の未完了 '+remaining+'件</p>' +wrapDayList(selection,dailySections(visible,t=>t.due,row)||'<p class="empty">タスクはまだありません。</p>');
   }
   stage.innerHTML='<button class="link" data-action="home">‹ サービス一覧</button><h1>'+esc(g.name)+'</h1><nav class="tabs" aria-label="サービス内メニュー">'+tabs.map(([id,label])=>'<button data-tab="'+id+'" '+(tab===id?'aria-current="page"':'')+'>'+label+'</button>').join('')+'</nav>'+body;
   if(highlight){document.getElementById('task-'+highlight)?.scrollIntoView({block:'nearest'});}
@@ -223,17 +290,24 @@ function accountTools(){
   return '<div class="tools">'+act(pushOn?'通知を停止':'スマホ通知を有効にする',pushOn?'pushOff':'pushOn')+act('タスク音を試聴','previewTone')+(demo?act('管理者メニュー','adminLogin'):'')+act('ログアウト','logout')+'</div>'+test+(ios&&!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches?'<p class="notice">iPhoneは「ホーム画面に追加」してからアプリを開き、通知を有効にしてください。</p>':'');
 
 }
-function adminReportList(){
-  const reports=admin.reports||[],teams=new Map(admin.teams.map(t=>[t.id,t.name]));
-  if(!reports.length)return '<p class="muted">完了報告はまだありません。</p>';
+function adminReportList(day){
+  const reports=(admin.reports||[]).filter(t=>taskDay(t.done)===day),teams=new Map(admin.teams.map(t=>[t.id,t.name]));
+  if(!reports.length)return '<p class="muted">この日程の完了報告はありません。</p>';
   return dailySections(reports,t=>t.done,t=>'<article class="event"><h4>'+esc(t.title)+'</h4><p>'+esc(teams.get(t.team)||'サービス')+'　担当 '+esc(t.owner)+'</p><p class="muted fine">'+(t.started?'実行 '+esc(dt(t.started))+'　':'')+'完了 '+esc(dayTime(t.done))+'</p>'+(t.hasPhoto?reportFigure(t):'<small>写真の登録なし</small>')+'</article>',true);
 }
-function adminSchedule(){
+function adminSchedule(day){
   const teams=new Map(admin.teams.map(t=>[t.id,t.name]));
-  return dailySections(admin.tasks||[],t=>t.due,t=>{
+  return dailySections((admin.tasks||[]).filter(t=>taskDay(t.due)===day),t=>t.due,t=>{
     const status=t.done?'完了':t.started?'実行中':'未開始';
     return '<article class="event"><div class="task-head"><h4>'+(t.due?esc(dayTime(t.due))+'　':'')+esc(t.title)+'</h4><span class="status '+(t.done?'done':t.started?'active':'')+'">'+status+'</span></div><p class="muted fine">'+esc(teams.get(t.team)||'サービス')+'　'+esc(t.owner||'担当未定')+'</p></article>';
   })||'<p class="muted">タスクはまだありません。</p>';
+}
+
+function adminTaskDays(){
+  const times=[...(admin.tasks||[]).map(t=>t.due),...(admin.reports||[]).map(t=>t.done)];
+  const selection=daySelector(adminDayScope(),times);
+  return '<div class="section-head"><h2>タスク確認</h2>'+act('更新','refreshReports')+'</div><p class="muted fine">朝7時切替（日本時間）</p>'
+    +wrapDayList(selection,'<h3>タスク日程</h3>'+adminSchedule(selection.day)+'<h3>完了報告</h3>'+adminReportList(selection.day));
 }
 
 function adminPage(){
@@ -242,14 +316,22 @@ function adminPage(){
   const localEnd=end?new Date(end+9*3600000).toISOString().slice(0,16):'';
   const eventInfo=managedEvent?'<section class="panel">'+(closed?'<p>このイベントは終了しました。</p>':'<h2>イベントコード</h2><code class="code">'+esc(managedEvent.code?.match(/.{1,4}/g)?.join('-')||'')+'</code>'+act('コードをコピー','copyCode'))+'<form id="endForm" class="form"><label>終了日時（日本時間）<input type="datetime-local" name="end" value="'+esc(localEnd)+'" required></label><button class="smallbtn">終了日時を保存</button><p class="error" role="alert"></p></form></section>':'';
   const opts=teams.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join('');
-  stage.innerHTML=(demo?'':'<button class="link" data-action="adminHub">‹ 管理者メニュー</button>')+'<div class="section-head"><h1>'+esc(managedEvent?.name||'ポータル管理')+'</h1>'+act('管理を終了','adminEnd')+'</div>'+(managedEvent?'<section class="panel"><div class="section-head"><h2>完了報告</h2>'+act('更新','refreshReports')+'</div><div id="adminReports">'+adminReportList()+'</div></section>':'')+eventInfo+(closed?'':'<div class="admin-grid"><section class="panel"><h2>タスクを登録</h2><form class="form" id="newTask"><label>サービス<select name="team">'+opts+'</select></label><label>タスク名<input name="title" maxlength="100" required></label><label>担当者<select name="assignee" required></select></label><label>予定日時（日本時間）<input type="datetime-local" name="due" required></label><button class="btn">登録する</button><p class="error"></p></form></section><section class="panel"><h2>サービスを追加</h2><form id="newTeam" class="form"><label>サービス名<input name="name" maxlength="50" required></label><button class="smallbtn">追加する</button><p class="error"></p></form></section></div>');
-  if(managedEvent)stage.insertAdjacentHTML('beforeend','<section class="panel"><div class="section-head"><h2>タスク日程</h2>'+act('更新','refreshReports')+'</div><div id="adminSchedule">'+adminSchedule()+'</div></section>');
+  stage.innerHTML=(demo?'':'<button class="link" data-action="adminHub">‹ 管理者メニュー</button>')+'<div class="section-head"><h1>'+esc(managedEvent?.name||'ポータル管理')+'</h1>'+act('管理を終了','adminEnd')+'</div>'+(managedEvent?'<section class="panel" id="adminTaskDays">'+adminTaskDays()+'</section>':'')+eventInfo+(closed?'':'<div class="admin-grid"><section class="panel"><h2>タスクを登録</h2><form class="form" id="newTask"><label>サービス<select name="team">'+opts+'</select></label><label>タスク名<input name="title" maxlength="100" required></label><label>担当者<select name="assignee" required></select></label><label>予定日時（日本時間）<input type="datetime-local" name="due" required></label><button class="btn">登録する</button><p class="error"></p></form></section><section class="panel"><h2>サービスを追加</h2><form id="newTeam" class="form"><label>サービス名<input name="name" maxlength="50" required></label><button class="smallbtn">追加する</button><p class="error"></p></form></section></div>');
   if(closed)return;
   const form=$('newTask');
   const sync=()=>{form.elements.assignee.innerHTML=members.filter(m=>m.teams.includes(form.elements.team.value)).map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join('');form.querySelector('button').disabled=!form.elements.assignee.options.length;};
   sync();form.elements.team.onchange=sync;
 
 }
+stage.addEventListener('keydown',e=>{
+  const bar=e.target.closest('[data-day-scope]');
+  if(!bar||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+  const tabs=[...bar.querySelectorAll('[role="tab"]')],i=tabs.indexOf(e.target);
+  if(i<0)return;
+  e.preventDefault();
+  const next=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowLeft'?-1:1)+tabs.length)%tabs.length;
+  tabs[next].click();
+});
 stage.onsubmit=async e=>{
   e.preventDefault();const f=e.target,b=f.querySelector('button[type=submit],button:not([type])'),v=Object.fromEntries(new FormData(f));b.disabled=true;
   try{
@@ -290,6 +372,12 @@ stage.addEventListener('input',e=>{if(e.target.form?.id==='newTask')delete e.tar
 stage.onclick=async e=>{
   const b=e.target.closest('button');if(!b||b.type==='submit'&&b.form)return;
   try{
+    if(b.hasAttribute('data-day')){
+      const scope=b.closest('[role="tablist"]').dataset.dayScope;
+      selectedDays.set(scope,b.dataset.day);highlight='';
+      if(view==='admin'){$('adminTaskDays').innerHTML=adminTaskDays();mountReportPhotos();}else render();
+      $('day-tab-'+b.dataset.day)?.focus({preventScroll:true});return;
+    }
     if(b.dataset.manageEvent&&adminPin){
       const chosen=adminEvents.find(e=>e.id===b.dataset.manageEvent);if(!chosen)return;
       const version=++authVersion;b.disabled=true;
@@ -308,7 +396,7 @@ stage.onclick=async e=>{
         b.disabled=true;
         const state=await api('adminState',{pin:adminPin,event:managedEvent.id});if(!b.isConnected)return;
         admin.tasks=state.tasks;admin.reports=state.reports;
-        $('adminReports').innerHTML=adminReportList();$('adminSchedule').innerHTML=adminSchedule();mountReportPhotos();break;
+        $('adminTaskDays').innerHTML=adminTaskDays();mountReportPhotos();break;
       }
       case 'openTrialTask':{
         b.disabled=true;
@@ -450,6 +538,22 @@ async function setPush(enable){
   const deviceKey=old?.member===model.me.id?old.deviceKey:crypto.randomUUID()+crypto.randomUUID();
   const d=await api('subscribe',{key,endpoint:sub.endpoint,deviceKey});rememberedDevice={deviceId:d.id,deviceKey,member:model.me.id,event:eventId};await portalDeviceStore('write',rememberedDevice,eventId);pushOn=true;msg('この端末の通知を有効にしました');
 }
+// 開いたまま朝7時になったら、自動選択中の日程を切り替える。
+let shownBusinessDay=operationDay(Date.now());
+function checkBusinessDay(){
+  const day=operationDay(Date.now());
+  if(day===shownBusinessDay||document.hidden||dialog.open)return;
+  shownBusinessDay=day;
+  if(view==='admin'&&managedEvent&&$('adminTaskDays')){
+    $('adminTaskDays').innerHTML=adminTaskDays();mountReportPhotos();
+  }else if(view==='home'&&model&&team&&tab!=='food')render();
+}
+function waitForDayChange(){
+  const now=Date.now(),next=(operationDay(now)+1)*dayMs-jstMs+cutoffMs;
+  setTimeout(()=>{checkBusinessDay();waitForDayChange();},Math.max(1,next-now));
+}
+waitForDayChange();
+document.addEventListener('visibilitychange',checkBusinessDay);
 window.addEventListener('pagehide',closeCamera);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&capture?.stream){closeCamera();}else if(!document.hidden&&key&&(demo||selectedEvent)&&!admin&&!dialog.open)fetchState()});
 setInterval(()=>{if(key&&(demo||selectedEvent)&&!admin&&!dialog.open&&!document.hidden)fetchState()},30000);

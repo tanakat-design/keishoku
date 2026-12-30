@@ -1,0 +1,60 @@
+// node portal/test-navigation.js  オフラインで日程と管理者メニューの入口を確認する。
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const read=file=>fs.readFileSync(path.join(__dirname,file),'utf8');
+const elements=new Map();
+function element(){
+  return {hidden:false,isConnected:true,children:[],dataset:{},innerHTML:'',classList:{toggle(){}},
+    querySelectorAll(){return [];},querySelector(){return null;},addEventListener(){},setAttribute(){},removeAttribute(){},
+    append(child){this.children.push(child);},replaceChildren(){this.children.forEach(c=>c.isConnected=false);this.children=[];},
+    focus(){},scrollIntoView(){},getAttribute(){return null;}};
+}
+const get=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id);};
+const document={getElementById:get,createElement:element,body:element(),addEventListener(){}};
+const ctx=vm.createContext({document,window:{addEventListener(){}},navigator:{},setTimeout(){},setInterval(){},
+  URL,URLSearchParams,location:new URL('https://fixture.invalid/portal/'),console,Intl,Date,
+  localStorage:{getItem(){return '';}}});
+const run=script=>vm.runInContext(script,ctx);
+run(read('app.js'));
+const before=Date.parse('2027-01-01T06:59:59.999+09:00'),after=before+1;
+ctx.before=before;ctx.after=after;
+assert.equal(run('operationDay(after)-operationDay(before)'),1);
+assert.equal(run('dayTime(before)'),'翌 06:59');assert.equal(run('dayTime(after)'),'07:00');
+assert.equal(run("taskDay(0)"),'none');
+run("selectedDays.set('x',taskDay(before))");
+assert.equal(run("daySelector('x',[before,after]).day"),run("taskDay(before)"));
+assert.equal(run("daySelector('x',[before,after],taskDay(after)).day"),run("taskDay(after)"));
+run('selectedDays.clear()');
+assert.ok(get('mealNav').hidden);
+ctx.testTasks=[
+  {id:'n',title:'深夜の確認',due:before,team:'g',assignee:'u',done:before,owner:'確認用',hasPhoto:true},
+  {id:'m',title:'朝番の確認',due:after,team:'g',assignee:'u',owner:'確認用'}
+];
+run("eventId='event';selectedEvent={name:'テスト'};access={};model={me:{id:'u',name:'確認用'},teams:[{id:'g',name:'サービス'}],tasks:testTasks};team='g';highlight='m';render()");
+assert.match(get('main').innerHTML,/朝番の確認/);assert.doesNotMatch(get('main').innerHTML,/深夜の確認/);
+run("highlight='';selectedDays.set(staffDayScope(),taskDay(before));render()");
+assert.match(get('main').innerHTML,/深夜の確認/);assert.doesNotMatch(get('main').innerHTML,/朝番の確認/);
+assert.match(get('main').innerHTML,/data-report-photo="n"/);
+run("adminPin='fixture';view='admin';managedEvent={id:'event'};admin={teams:model.teams,tasks:testTasks,reports:[testTasks[0]],members:[]};selectedDays.set(adminDayScope(),taskDay(before))");
+assert.match(run("adminTaskDays()"),/深夜の確認/);assert.match(run("adminTaskDays()"),/data-report-photo="n"/);
+run("selectedDays.set(adminDayScope(),taskDay(after))");
+assert.match(run("adminTaskDays()"),/朝番の確認/);assert.doesNotMatch(run("adminTaskDays()"),/data-report-photo/);
+run("syncMealNavigation()");
+assert.equal(get('mealNav').hidden,false);
+const nav=read('index.html').match(/<nav id="mealNav"[\s\S]*?<\/nav>/)[0];
+assert.deepEqual([...nav.matchAll(/data-meal="(\w+)"[\s\S]*?<span>([^<]+)<\/span>/g)].map(m=>m.slice(1)),[
+  ['stock','軽食管理'],['proposal','軽食提案'],['results','過去実績']]);
+async function main(){
+  for(const pane of ['stock','proposal','results']){
+    get('mealNav').onclick({target:{closest:()=>({dataset:{meal:pane}})}});
+    const frame=get('mealFrames').children.at(-1),url=new URL(frame.src);
+    assert.equal(url.search,'?mealAdmin='+pane);assert.ok(!url.href.includes('fixture='));
+    let opened=false;
+    frame.contentWindow={location:url,portalMealReady:Promise.resolve(),openPortalMealArea(pin,id){assert.equal(pin,'fixture');assert.equal(id,'event');opened=true;}};
+    await frame.onload();assert.ok(opened);assert.ok(get('main').hidden);
+  }
+  run("adminPin='';view='home';syncMealNavigation()");
+  assert.equal(get('mealNav').hidden,true);assert.equal(get('mealFrames').children.length,0);
+  console.log('PASS: 年越しの6:59:59／7:00、日程タブ、通知からの選択、管理者の写真と3画面への遷移');
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});
