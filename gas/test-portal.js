@@ -15,10 +15,10 @@ for (const order of [['Code.gs', 'Portal.gs'], ['Portal.gs', 'Code.gs']]) {
   const result = context.doPost({ postData: { contents: JSON.stringify({ fn: 'portal', args: [] }) } });
   assert.equal(result.error, '操作を指定してください。');
 }
-const store={teams:new Map(),members:new Map(),tasks:new Map(),devices:new Map()},files=new Map(),deliveries=[];
+const store={events:new Map(),teams:new Map(),members:new Map(),tasks:new Map(),devices:new Map()},files=new Map(),deliveries=[];
 const adminKey=crypto.randomUUID();let now=Date.now(),failWrite=false;
 const copy=x=>JSON.parse(JSON.stringify(x));
-const ctx={Date:class extends Date{static now(){return now}},console,withLock_:fn=>fn(),SpreadsheetApp:{flush(){}},
+const ctx={getTournaments:()=>({list:[{id:'T-example',name:'在庫登録済みイベント'}]}),Date:class extends Date{static now(){return now}},console,withLock_:fn=>fn(),SpreadsheetApp:{flush(){}},
   admin_:pin=>{if(pin!==adminKey)throw Error('認証が必要です');},PropertiesService:{getScriptProperties:()=>({getProperty:()=> 'test-folder'})},
   Utilities:{getUuid:crypto.randomUUID,DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'utf8'},computeDigest:(alg,v)=>crypto.createHash(alg).update(v).digest(),base64EncodeWebSafe:b=>Buffer.from(b).toString('base64url'),base64Decode:v=>Buffer.from(v,'base64'),base64Encode:b=>Buffer.from(b).toString('base64'),newBlob:(b,m,n)=>({b,m,n})},
   DriveApp:{getFolderById:()=>({getFilesByName:n=>({hasNext:()=>files.has(n),next:()=>files.get(n)}),createFile:blob=>{const f={getId:()=>blob.n,getBlob:()=>({getBytes:()=>blob.b})};files.set(blob.n,f);return f;}}),getFileById:n=>files.get(n)},
@@ -52,3 +52,38 @@ assert.equal(inbox(da)[0].id,task+':done');assert.equal(inbox(db)[0].id,task+':d
 assert.equal(api('photo',{key:b.key,task}),photo);assert.throws(()=>api('photo',{key:c.key,task}));assert.equal(api('state',{key:c.key}).tasks.length,0);
 assert.throws(()=>api('inbox',{...db,deviceKey:'invalid'}));manage('member',{id:b.id,name:'同チーム',teams:[food],reissue:true});assert.throws(()=>inbox(db));assert.throws(()=>api('state',{key:b.key}));
 assert.ok(!deliveries.includes(dc.endpoint));console.log('PASS: 時刻・担当者・チーム別配信、開始、撮影必須、有効期限、再送、写真閲覧、コード再発行');
+
+// 同じサービス名・同じ表示名でも、イベントをまたいで認証・閲覧・配信しない。
+const request=crypto.randomUUID();
+const first=manage('createEvent',{name:'テストイベントA',request});
+const second=manage('createEvent',{name:'テストイベントB',request:crypto.randomUUID()});
+assert.equal(manage('createEvent',{name:first.name,request}).id,first.id);
+assert.throws(()=>api('createEvent',{name:'権限なし',request:crypto.randomUUID()}));
+assert.throws(()=>manage('createEvent',{name:first.name,request:crypto.randomUUID()}));
+const publicEvents=api('listEvents');
+assert.ok(publicEvents.some(e=>e.id==='T-example')&&publicEvents.some(e=>e.id==='osaka-existing'));
+assert.ok(publicEvents.every(e=>Object.keys(e).sort().join(',')==='id,name'));
+const foodFor=e=>manage('adminState',{event:e.id}).teams.find(t=>t.food).id;
+const foodA=foodFor(first),foodB=foodFor(second);
+const enroll=(e,team)=>manage('member',{event:e.id,name:'スタッフ',teams:[team]});
+const alice=enroll(first,foodA),bob=enroll(second,foodB);
+assert.throws(()=>enroll(second,foodA));
+assert.throws(()=>api('state',{event:second.id,key:alice.code}));
+assert.throws(()=>api('state',{key:alice.code}));
+assert.equal(api('state',{event:'osaka-existing',key:a.key}).me.id,a.id);
+assert.equal(manage('adminState',{event:first.id}).members.length,1);
+const taskA=crypto.randomUUID();
+manage('addTask',{event:first.id,team:foodA,assignee:alice.state.members[0].id,title:'Aの受付',request:taskA,due:now+60000});
+assert.equal(api('state',{event:second.id,key:bob.code}).tasks.length,0);
+assert.throws(()=>api('start',{event:second.id,key:bob.code,task:taskA}));
+assert.throws(()=>api('photo',{event:second.id,key:bob.code,task:task}));
+const endpoint='https://fcm.googleapis.com/fcm/send/multi-event';
+function registerFor(e,code){const deviceKey=crypto.randomUUID();const result=api('subscribe',{event:e.id,key:code,endpoint,deviceKey});return {deviceId:result.id,deviceKey};}
+const deviceA=registerFor(first,alice.code),deviceB=registerFor(second,bob.code);
+assert.notEqual(deviceA.deviceId,deviceB.deviceId);
+now+=60000;
+assert.equal(inbox(deviceA)[0].event,first.id);
+assert.equal(inbox(deviceB).length,0);
+api('unsubscribe',{event:second.id,key:bob.code,endpoint,deviceKey:deviceB.deviceKey});
+assert.equal(inbox(deviceA)[0].task,taskA);
+console.log('PASS: イベント一覧・作成・二重送信・個別認証・権限分離・同一端末の複数イベント通知・既存データ互換');

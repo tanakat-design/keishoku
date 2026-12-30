@@ -1,5 +1,6 @@
 // 大阪サービスポータル。既存の軽食シートとは別の非公開ブックを利用する。
-const PORTAL_TABLES = ['teams','members','tasks','devices'];
+const PORTAL_TABLES = ['teams','members','tasks','devices','events'];
+const PORTAL_LEGACY_EVENT = 'osaka-existing';
 const PORTAL_DAY = 86400000;
 function portalLock_(fn){
   return withLock_(function(){try{return fn();}finally{SpreadsheetApp.flush();}});
@@ -35,11 +36,19 @@ function portalSheet_(table) {
   return SpreadsheetApp.openById(id).getSheetByName(table);
 }
 function portalRows_(table) {
-  const sh=portalSheet_(table), count=sh.getLastRow()-1;
+  const sh=portalSheet_(table);
+  if (!sh && table==='events') return [];
+  const count=sh.getLastRow()-1;
   return count>0 ? sh.getRange(2,2,count,1).getValues().map(function(r){return JSON.parse(r[0]);}) : [];
 }
 function portalSave_(table,obj) {
-  const sh=portalSheet_(table), n=sh.getLastRow()-1;
+  let sh=portalSheet_(table);
+  if (!sh && table==='events') {
+    const book=SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('PORTAL_BOOK'));
+    sh=book.insertSheet('events');
+  }
+  if (table==='events' && !sh.getLastRow()) sh.appendRow(['ID','データ']);
+  const n=sh.getLastRow()-1;
   const found=n>0 ? sh.getRange(2,1,n,1).createTextFinder(obj.id).matchEntireCell(true).findNext() : null;
   if (found) sh.getRange(found.getRow(),2).setValue(JSON.stringify(obj));
   else sh.appendRow([obj.id,JSON.stringify(obj)]);
@@ -48,43 +57,80 @@ function portalId_(){return Utilities.getUuid().replace(/-/g,'');}
 function portalHash_(s){return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(s),Utilities.Charset.UTF_8));}
 function portalText_(s,max){s=String(s||'').trim();if(!s||s.length>max)throw Error('入力内容を確認してください。');return s;}
 function portalOwn_(rows,id){const row=rows.find(function(r){return r.id===id;});if(!row)throw Error('対象が見つかりません。');return row;}
-function portalMember_(key) {
+function portalEventOf_(row) { return row.event || PORTAL_LEGACY_EVENT; }
+function portalInEvent_(table,event) {
+  return portalRows_(table).filter(function(row){return portalEventOf_(row)===event;});
+}
+function portalTeams_(event) {
+  const teams=portalInEvent_('teams',event);
+  if(event!==PORTAL_LEGACY_EVENT) teams.unshift({id:'food-'+event,event:event,name:'大阪軽食',food:true});
+  return teams;
+}
+// ログイン前に公開する項目はイベント名とIDだけ。
+function portalCatalog_() {
+  const list=getTournaments().list.map(function(e){return {id:e.id,name:e.name};});
+  portalRows_('events').forEach(function(e){list.push({id:e.id,name:e.name});});
+  if(portalInEvent_('members',PORTAL_LEGACY_EVENT).length ||
+      portalInEvent_('teams',PORTAL_LEGACY_EVENT).some(function(g){return g.id!=='osaka-food';}) ||
+      portalInEvent_('tasks',PORTAL_LEGACY_EVENT).length)
+    list.push({id:PORTAL_LEGACY_EVENT,name:'既存のポータル'});
+  return list;
+}
+function portalCreateEvent_(a) {
+  admin_(a.pin);
+  const name=portalText_(a.name,80),request=portalText_(a.request,64);
+  if(!/^[a-zA-Z0-9-]{16,64}$/.test(request)) throw Error('イベントを登録し直してください。');
+  const id='ev-'+request;
+  return portalLock_(function(){
+    const events=portalCatalog_(), prior=events.find(function(e){return e.id===id;});
+    if(prior && prior.name===name) return prior;
+    if(prior || events.some(function(e){return e.name===name;})) throw Error('同じ名前のイベントが登録されています。');
+    const event={id:id,name:name};
+    portalSave_('events',event);
+    return event;
+  });
+}
+function portalMember_(key,event) {
   const hash=portalHash_(portalText_(key,100).replace(/[\s-]/g,'').toLowerCase());
-  const m=portalRows_('members').find(function(x){return x.key===hash;});
+  const m=portalRows_('members').find(function(x){return x.key===hash && portalEventOf_(x)===event;});
   if(!m)throw Error('参加コードを確認してください。');return m;
 }
-function portalAdminView_(){
-  return {teams:portalRows_('teams'),members:portalRows_('members').map(function(m){return {id:m.id,name:m.name,teams:m.teams};})};
+function portalAdminView_(event){
+  return {teams:portalTeams_(event),members:portalInEvent_('members',event).map(function(m){return {id:m.id,name:m.name,teams:m.teams};})};
 }
 function portalAdmin_(a) {
   admin_(a.pin);
-  if(a.action==='adminState')return portalAdminView_();
+  const event=a.event || PORTAL_LEGACY_EVENT;
+  if(event!==PORTAL_LEGACY_EVENT) portalOwn_(portalCatalog_(),event);
+  if(a.action==='adminState')return portalAdminView_(event);
   return portalLock_(function(){
-    const teams=portalRows_('teams'), members=portalRows_('members');
+    const teams=portalTeams_(event), members=portalInEvent_('members',event);
     if(a.action==='addTeam'){
       const name=portalText_(a.name,50);
       if(teams.some(function(g){return g.name===name;}))throw Error('同名のサービスがあります。');
-      portalSave_('teams',{id:portalId_(),name:name,food:false});
+      portalSave_('teams',{id:portalId_(),event:event,name:name,food:false});
     } else if(a.action==='member'){
       const ids=Array.isArray(a.teams)?Array.from(new Set(a.teams)):[];
       if(!ids.length)throw Error('所属サービスを選んでください。');ids.forEach(function(id){portalOwn_(teams,id);});
-      const m=a.id?portalOwn_(members,a.id):{id:portalId_()};m.name=portalText_(a.name,50);m.teams=ids;
+      const m=a.id?portalOwn_(members,a.id):{id:portalId_(),event:event};m.name=portalText_(a.name,50);m.teams=ids;
       let code='';
       if(!m.key||a.reissue===true){code=portalId_();m.key=portalHash_(code);m.generation=portalId_();}
-      portalSave_('members',m);return {state:portalAdminView_(),code:code};
+      portalSave_('members',m);return {state:portalAdminView_(event),code:code};
     } else if(a.action==='addTask'){
       const team=portalOwn_(teams,a.team), member=portalOwn_(members,a.assignee), due=Number(a.due);
       if(!member.teams.includes(team.id)||!Number.isSafeInteger(due)||due<=Date.now())throw Error('所属する担当者と未来の予定日時を指定してください。');
       const id=portalText_(a.request,64);
       if(!/^[a-zA-Z0-9-]{16,64}$/.test(id))throw Error('再度登録してください。');
-      if(!portalRows_('tasks').some(function(t){return t.id===id;}))portalSave_('tasks',{id:id,team:team.id,title:portalText_(a.title,100),due:due,assignee:member.id,owner:member.name,started:0,done:0});
+      const existing=portalRows_('tasks').find(function(t){return t.id===id;});
+      if(existing && portalEventOf_(existing)!==event) throw Error('登録し直してください。');
+      if(!existing)portalSave_('tasks',{id:id,event:event,team:team.id,title:portalText_(a.title,100),due:due,assignee:member.id,owner:member.name,started:0,done:0});
     } else throw Error('不明な管理操作です。');
-    return {state:portalAdminView_()};
+    return {state:portalAdminView_(event)};
   });
 }
 function portalState_(m){
-  return {me:{id:m.id,name:m.name},teams:portalRows_('teams').filter(function(g){return m.teams.includes(g.id);}),
-    tasks:portalRows_('tasks').filter(function(t){return m.teams.includes(t.team);}).map(function(t){
+  return {me:{id:m.id,name:m.name},teams:portalTeams_(portalEventOf_(m)).filter(function(g){return m.teams.includes(g.id);}),
+    tasks:portalRows_('tasks').filter(function(t){return portalEventOf_(t)===portalEventOf_(m)&&m.teams.includes(t.team);}).map(function(t){
       return {id:t.id,team:t.team,title:t.title,due:t.due,assignee:t.assignee,owner:t.owner,started:t.started,done:t.done};
     })};
 }
@@ -109,9 +155,9 @@ function portalJpeg_(data){
 function portalTaskAction_(a,m){
   return portalLock_(function(){
     const t=portalOwn_(portalRows_('tasks'),a.task);
-    if(t.assignee!==m.id||!m.teams.includes(t.team))throw Error('このタスクは担当者が操作できます。');
+    if(portalEventOf_(t)!==portalEventOf_(m)||t.assignee!==m.id||!m.teams.includes(t.team))throw Error('このタスクは担当者が操作できます。');
     const now=Date.now();
-    const audience=function(){return portalRows_('members').filter(function(x){return x.teams.includes(t.team);}).map(function(x){return x.id;});};
+    const audience=function(){return portalRows_('members').filter(function(x){return portalEventOf_(x)===portalEventOf_(t)&&x.teams.includes(t.team);}).map(function(x){return x.id;});};
     if(a.action==='start'){
       if(!t.started){t.started=now;t.startAudience=audience();portalSave_('tasks',t);}return true;
     }
@@ -138,7 +184,8 @@ function portalEndpoint_(s){
   return m[0];
 }
 function portalSubscribe_(a,m){
-  const endpoint=portalEndpoint_(a.endpoint),id=portalHash_(endpoint);
+  const endpoint=portalEndpoint_(a.endpoint),event=portalEventOf_(m);
+  const id=portalHash_(event===PORTAL_LEGACY_EVENT?endpoint:event+'|'+endpoint);
   return portalLock_(function(){
     const prev=portalRows_('devices').find(function(d){return d.id===id;}), key=portalText_(a.deviceKey,128);
     if(a.action==='unsubscribe'){
@@ -153,10 +200,10 @@ function portalSubscribe_(a,m){
 function portalEvents_(device,member,tasks,now){
   const after=Math.max(device.since,now-PORTAL_DAY), out=[];
   tasks.forEach(function(t){
-    if(!member.teams.includes(t.team))return;
+    if(portalEventOf_(member)!==portalEventOf_(t)||!member.teams.includes(t.team))return;
     const add=function(type,at,body){
       const id=t.id+':'+type;
-      if(at&&at>=after&&at<=now&&!Object.prototype.hasOwnProperty.call(device.acks,id))out.push({id:id,at:at,team:t.team,task:t.id,title:t.title,body:body});
+      if(at&&at>=after&&at<=now&&!Object.prototype.hasOwnProperty.call(device.acks,id))out.push({id:id,event:portalEventOf_(t),at:at,team:t.team,task:t.id,title:t.title,body:body});
     };
     if(!t.started&&t.assignee===member.id)add('due',t.due,'予定時刻です。タスクを開始してください。');
     if(t.startAudience&&t.startAudience.includes(member.id))add('start',t.started,t.owner+'が開始しました。');
@@ -203,9 +250,11 @@ function portalTick_(){
 }
 function portalApi_(a){
   if(!a||typeof a!=='object')throw Error('操作を指定してください。');
+  if(a.action==='listEvents')return portalCatalog_();
+  if(a.action==='createEvent')return portalCreateEvent_(a);
   if(['adminState','addTeam','member','addTask'].includes(a.action))return portalAdmin_(a);
   if(['inbox','ack'].includes(a.action))return portalInbox_(a);
-  const m=portalMember_(a.key);
+  const m=portalMember_(a.key,a.event || PORTAL_LEGACY_EVENT);
   if(a.action==='state')return portalState_(m);
   if(['start','camera','finish'].includes(a.action)){
     const result=portalTaskAction_(a,m);
@@ -215,7 +264,7 @@ function portalApi_(a){
   if(['subscribe','unsubscribe'].includes(a.action))return portalSubscribe_(a,m);
   if(a.action==='photo'){
     const t=portalOwn_(portalRows_('tasks'),a.task);
-    if(!t.done||!t.photo||!m.teams.includes(t.team))throw Error('報告を閲覧できません。');
+    if(portalEventOf_(t)!==portalEventOf_(m)||!t.done||!t.photo||!m.teams.includes(t.team))throw Error('報告を閲覧できません。');
     return 'data:image/jpeg;base64,'+Utilities.base64Encode(DriveApp.getFileById(t.photo).getBlob().getBytes());
   }
   throw Error('不明な操作です。');
