@@ -235,7 +235,7 @@ $('mealNav').onclick=e=>{
   };
   frame.addEventListener('portal:published',()=>{
     if(!frame.isConnected||!adminPin||!managedEvent)return;
-    for(const sibling of [...frames.children])if(sibling!==frame&&['orders','pop'].includes(sibling.dataset.pane)){
+    for(const sibling of [...frames.children])if(sibling!==frame&&['stock','orders','pop'].includes(sibling.dataset.pane)){
       sibling.dataset.menuChanged='1';
     }
   });

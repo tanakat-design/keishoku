@@ -335,8 +335,8 @@ function proposalEditor(report){
       +'<button type="button" class="link" data-remove>この行を外す</button></div></details>';
   };
   return '<section class="card proposal-edit"><h2>提案明細</h2><div id="proposalLines">'+report.draft.lines.map(lineHtml).join('')+'</div><button type="button" class="btn-sub" id="proposalAdd">品目を追加</button>'
-    +'<div class="btns"><button type="button" id="saveProposal" class="btn-sub">下書き保存</button><label><input type="checkbox" id="approveProposal" '+(report.approved?'checked disabled':'')+'> 承認済みとして卓上注文・POPに反映</label></div>'
-    +'<p id="planStatus" role="status">'+(report.approved?'承認済み・反映済み':report.approvedAt?'下書き（前回の承認内容を公開中）':'下書き')+'</p></section>';
+    +'<div class="btns"><button type="button" id="saveProposal" class="btn-sub">下書き保存</button><label><input type="checkbox" id="approveProposal" '+(report.approved?'checked disabled':'')+'> 承認してPOP・軽食管理・卓上注文に反映</label></div><p class="meta">店舗への発注は別途行ってください。</p>'
+    +'<p id="planStatus" role="status">'+(report.approved?'承認済み：POP・軽食管理・卓上注文に反映しました。':report.approvedAt?'下書き（前回の承認内容を公開中）':'下書き')+'</p></section>';
 }
 function bindProposalEditor(report){
   const editor=app.querySelector('.proposal-edit'),lines=document.getElementById('proposalLines');
@@ -384,7 +384,7 @@ function bindProposalEditor(report){
         revision:report.revision,request:request.id,draft:report.draft});
       Object.assign(report,state);report.request=null;
       if(publish)window.frameElement?.dispatchEvent(new Event('portal:published'));
-      updateProposalPreview(report);render();document.getElementById('planStatus').textContent=publish?'承認済み・卓上注文とPOPに反映しました':'下書きを保存しました';
+      updateProposalPreview(report);render();if(!publish)document.getElementById('planStatus').textContent='下書きを保存しました';
     }catch(err){check.checked=report.approved;status.textContent=errMsg(err);}
     finally{report.saving=false;app.inert=false;}
   }

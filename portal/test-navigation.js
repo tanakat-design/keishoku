@@ -5,7 +5,7 @@ const read=file=>fs.readFileSync(path.join(__dirname,file),'utf8');
 const elements=new Map();
 function element(){
   return {hidden:false,isConnected:true,children:[],dataset:{},innerHTML:'',classList:{toggle(){}},
-    querySelectorAll(){return [];},querySelector(){return null;},addEventListener(){},setAttribute(){},removeAttribute(){},
+    querySelectorAll(){return [];},querySelector(){return null;},handlers:{},addEventListener(type,fn){this.handlers[type]=fn;},setAttribute(){},removeAttribute(){},
     append(child){this.children.push(child);},replaceChildren(){this.children.forEach(c=>c.isConnected=false);this.children=[];},
     focus(){},scrollIntoView(){},getAttribute(){return null;}};
 }
@@ -61,6 +61,9 @@ async function main(){
     frame.contentWindow={location:url,portalMealReady:Promise.resolve(),openPortalMealArea(pin,id){assert.equal(pin,'fixture');assert.equal(id,'event');opened=true;}};
     await frame.onload();assert.ok(opened);assert.ok(get('main').hidden);
   }
+  const mounted=get('mealFrames').children;
+  mounted.find(frame=>frame.dataset.pane==='proposal').handlers['portal:published']();
+  assert.deepEqual(mounted.filter(frame=>frame.dataset.menuChanged).map(frame=>frame.dataset.pane),['stock','orders','pop']);
   run("adminPin='';view='home';syncMealNavigation()");
   assert.equal(get('mealNav').hidden,true);assert.equal(get('mealFrames').children.length,0);
   console.log('PASS: 年越しの6:59:59／7:00、日程タブ、通知からの選択、管理者の写真と5画面への遷移');

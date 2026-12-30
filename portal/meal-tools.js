@@ -8,10 +8,25 @@ async function openPortalMealArea(pin,preferred){
   preferredMeal=preferred||'';
   S.admin={pin,list:[]};
   S.today=new Date(Date.now()+9*3600000).toISOString().slice(0,10);
-  if(['results','orders','pop'].includes(portalMealPane))window.frameElement?.addEventListener('portal:reopen',()=>loadMealTournaments(false));
+  if(['stock','results','orders','pop'].includes(portalMealPane))window.frameElement?.addEventListener('portal:reopen',refreshMealArea);
   await loadMealTournaments(true);
 }
-async function loadMealTournaments(initial){
+function refreshMealArea(){
+  const editing=portalMealPane==='stock'&&S.view==='adminEdit'&&S.form;
+  if(editing){
+    readForm();
+    const values=f=>JSON.stringify(fromForm(f),(key,v)=>key==='stock'?String(v):v);
+    if(values(S.form)!==values(toForm(chosenTournament()))){
+      if(!byId('refreshApprovedStock')){
+        app.insertAdjacentHTML('afterbegin','<div class="card" role="status">承認済みの在庫が更新されました。<button class="btn-sub" id="refreshApprovedStock">編集内容を破棄して最新の在庫を開く</button></div>');
+        byId('refreshApprovedStock').onclick=()=>loadMealTournaments(false,true);
+      }
+      return;
+    }
+  }
+  return loadMealTournaments(false,!!editing);
+}
+async function loadMealTournaments(initial,reopenStock=false){
   const serial=++requestSerial;
   hideBar();
   app.innerHTML='<p class="empty" role="status">イベントを読み込み中…</p>';
@@ -22,13 +37,14 @@ async function loadMealTournaments(initial){
     S.admin.list=list;
     selectedMeal=preferredMeal;
     S.view='adminList';render();
+    if(reopenStock)editT(0);
     if(portalMealPane==='proposal')await openOsakaApproval(selectedMeal,byId('showProposal'));
     if(portalMealPane==='orders')await ordT(0);
     if(portalMealPane==='pop')await popT(0);
   }catch(error){
     if(serial!==requestSerial)return;
     app.innerHTML='<div class="card"><p role="alert">'+esc(netMsg(error))+'</p><button class="btn-sub" id="retryMeal">再読み込み</button></div>';
-    byId('retryMeal').onclick=()=>loadMealTournaments(initial);
+    byId('retryMeal').onclick=()=>loadMealTournaments(initial,reopenStock);
   }
 }
 function inventoryControls(t){
