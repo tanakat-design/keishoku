@@ -150,7 +150,7 @@ function osakaApprovalBody(report, editable = false) {
     osakaAddTotal(total, dayTotal);
     details += `<section class="plan-day"><h2>${esc(day.date || '開催日：要確認')}</h2>${storesHtml || '<p>品目は未登録です。</p>'}<p class="day-total">日計　${dayTotal.qty.toLocaleString('ja-JP')}個 ／ ${esc(osakaTotalAmount(dayTotal))}</p></section>`;
   }
-  return `<article class="osaka-plan"><header><p class="meta">上長承認用　作成 ${esc(created)}（日本時間）</p><h1>軽食発注案</h1><p class="event-name">${esc(tournament.name)}</p></header>
+  return `<article class="osaka-plan"><header><p class="meta">作成 ${esc(created)}（日本時間）</p><h1>軽食発注案</h1><p class="event-name">${esc(tournament.name)}</p></header>
     ${details || '<p>開催日・品目が未登録です。</p>'}<section class="finance"><h2>発注・収支のまとめ</h2><dl class="totals"><div><dt>発注予定数</dt><dd>${total.qty.toLocaleString('ja-JP')}個</dd></div><div><dt>発注予定額</dt><dd>${esc(osakaTotalAmount(total))}</dd></div></dl>
     ${total.missing ? '<p class="notice-amount">金額が確定できない便があります。明細の「要確認」を確認してください。</p>' : ''}
     <p class="meta">店舗別TGTと目標利益は、発注計画表を読み込むと表示されます。</p></section></article>`;
@@ -263,7 +263,7 @@ function osakaSheetBody(report) {
     return `<section class="supplier"><h2>${esc(store.name)}</h2><table><thead><tr><th scope="col">商品情報</th><th scope="col">商品画像</th><th scope="col">値段</th><th scope="col">個数</th></tr></thead><tbody>${items}</tbody></table></section>`;
   }).join('');
   const moneyRows=plan.stores.map(store=>`<tr><th scope="row">${esc(store.name)}</th><td>${fmt(store.qty)}個</td><td>${fmt(store.cost)}円</td><td>${fmt(store.tgt)}円</td></tr>`).join('');
-  return `<article class="osaka-plan"><header><p class="meta">上長承認用</p><h1>${esc(report.tournament.name)}　軽食発注案</h1><p class="event-name">${esc(period)}${plan.stores.length}店舗・${plan.stores.reduce((n,g)=>n+g.items.length,0)}品目</p></header>${sections}
+  return `<article class="osaka-plan"><header><h1>${esc(report.tournament.name)}　軽食発注案</h1><p class="event-name">${esc(period)}${plan.stores.length}店舗・${plan.stores.reduce((n,g)=>n+g.items.length,0)}品目</p></header>${sections}
     <section class="finance"><h2>発注・収支のまとめ</h2><p class="meta">原表の店舗別小計。${esc(rateNote)}</p><div class="finance-scroll"><table class="finance-table"><thead><tr><th>店舗</th><th>発注数</th><th>仕入れ合計</th><th>TGT（目標利益）</th></tr></thead><tbody>${moneyRows}</tbody><tfoot><tr><th>原表合計</th><td>${fmt(qty)}個</td><td>${fmt(plan.cost)}円</td><td>${fmt(plan.profit)}円</td></tr></tfoot></table></div>
     <p class="result-line">目標売上 <b>${fmt(plan.cost+plan.profit)}円</b> − 仕入れ合計 <b>${fmt(plan.cost)}円</b> ＝ 目標利益 <b>${fmt(plan.profit)}円</b></p>
     ${warning}${plan.note ? `<p class="meta">${esc(plan.note)}</p>` : ''}</section></article>`;
@@ -394,7 +394,7 @@ function bindProposalEditor(report){
 function renderOsakaApproval() {
   hideBar();
   const report = S.admin.approval;
-  app.innerHTML = `<style>${osakaPlanCss}</style><nav class="plan-tools" aria-label="承認資料の操作"><button class="btn-sub" id="approvalBack">提案メニューへ</button><button class="btn-sub" id="approvalDownload">HTMLを保存</button><button class="btn-sub" id="approvalPrint">印刷・PDF保存</button></nav>${proposalEditor(report)}<details class="sheet-import"><summary>発注計画表を読み込む</summary><label for="planPaste">「店舗」の見出しから「目標利益合計」の金額行までをコピーして貼り付け</label><textarea id="planPaste"></textarea><label for="ticketRate">ドリチケ1枚の換算額（円・任意）</label><input id="ticketRate" inputmode="numeric" placeholder="要確認"><button class="btn-sub" id="planRead">この大会の資料に反映</button></details>${report.sheet ? '' : '<p class="plan-guide">発注計画表を読み込むと、商品別の単価・数量と店舗別のTGTを取り込めます。</p>'}${osakaApprovalBody(report, false)}`;
+  app.innerHTML = `<style>${osakaPlanCss}</style><nav class="plan-tools" aria-label="承認資料の操作"><button class="btn-sub" id="approvalBack">提案メニューへ</button><button class="btn-sub" id="approvalDownload">PDFをダウンロード</button><button class="btn-sub" id="approvalPrint">印刷</button></nav>${proposalEditor(report)}<details class="sheet-import"><summary>発注計画表を読み込む</summary><label for="planPaste">「店舗」の見出しから「目標利益合計」の金額行までをコピーして貼り付け</label><textarea id="planPaste"></textarea><label for="ticketRate">ドリチケ1枚の換算額（円・任意）</label><input id="ticketRate" inputmode="numeric" placeholder="要確認"><button class="btn-sub" id="planRead">この大会の資料に反映</button></details>${report.sheet ? '' : '<p class="plan-guide">発注計画表を読み込むと、商品別の単価・数量と店舗別のTGTを取り込めます。</p>'}${osakaApprovalBody(report, false)}`;
   document.getElementById('planRead').onclick = () => {
     try {
       const rawRate = document.getElementById('ticketRate').value.trim();
@@ -435,21 +435,24 @@ function renderOsakaApproval() {
   };
   document.getElementById('approvalBack').onclick = () => { delete S.admin.approval; S.view = 'adminList'; render(); };
   document.getElementById('approvalPrint').onclick = () => { if(ready()){updateProposalPreview(report);render();window.print();} };
-  document.getElementById('approvalDownload').onclick = () => { if(ready()){updateProposalPreview(report);downloadOsakaApproval();} };
-}
-
-function downloadOsakaApproval() {
-  const { title } = S.admin.approval;
-  const body = osakaApprovalBody(S.admin.approval);
-  const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>body{margin:0;padding:12px;background:#f6f7f9}*{box-sizing:border-box}${osakaPlanCss}</style></head><body>${body}</body></html>`;
-  const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_') + '.html';
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  const download = document.getElementById('approvalDownload');
+  download.onclick = async () => {
+    if (download.disabled || !ready()) return;
+    download.disabled = true;
+    download.textContent = 'PDFを作成中…';
+    try {
+      updateProposalPreview(report);
+      const article = document.createElement('template');
+      article.innerHTML = osakaApprovalBody(report, false);
+      const { downloadProposalPdf } = await import('./meal-proposal-pdf.js?v=1');
+      await downloadProposalPdf(report.title, article.content.firstElementChild);
+    } catch (error) {
+      toast('PDFを保存できませんでした。' + errMsg(error));
+    } finally {
+      download.disabled = false;
+      download.textContent = 'PDFをダウンロード';
+    }
+  };
 }
 
 Object.assign(window, { openOsakaApproval, renderOsakaApproval });
