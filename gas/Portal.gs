@@ -66,28 +66,105 @@ function portalTeams_(event) {
   if(event!==PORTAL_LEGACY_EVENT) teams.unshift({id:'food-'+event,event:event,name:'大阪軽食',food:true});
   return teams;
 }
-// 全イベントの一覧は管理者、スタッフには参加が許可されたイベントだけを返す。
-function portalCatalog_() {
-  const list=getTournaments().list.map(function(e){return {id:e.id,name:e.name};});
-  portalRows_('events').forEach(function(e){list.push({id:e.id,name:e.name});});
+// 在庫設定の最終開催日は、軽食アプリと同じ翌朝5時（日本時間）で終了する。
+function portalInventoryEnds_(){
+  const sheet=sheet_(SH.STOCK), count=sheet.getLastRow()-1, ends=new Map();
+  if(count<=0)return ends;
+  sheet.getRange(2,1,count,3).getValues().forEach(function(r){
+    const day=ds_(r[2]), at=Date.parse(day+'T05:00:00+09:00')+PORTAL_DAY;
+    if(Number.isFinite(at)&&at>(ends.get(str_(r[0]))||0))ends.set(str_(r[0]),at);
+  });
+  return ends;
+}
+function portalCatalog_(saved){
+  saved=saved||portalRows_('events');
+  const meta=new Map(saved.map(e=>[e.id,e])), ends=portalInventoryEnds_();
+  const list=getTournaments().list.map(e=>({id:e.id,name:e.name,source:'inventory'}));
+  saved.filter(e=>!e.source||e.source==='portal').forEach(e=>list.push({id:e.id,name:e.name,source:'portal'}));
   if(portalInEvent_('members',PORTAL_LEGACY_EVENT).length ||
-      portalInEvent_('teams',PORTAL_LEGACY_EVENT).some(function(g){return g.id!=='osaka-food';}) ||
+      portalInEvent_('teams',PORTAL_LEGACY_EVENT).some(g=>g.id!=='osaka-food') ||
       portalInEvent_('tasks',PORTAL_LEGACY_EVENT).length)
-    list.push({id:PORTAL_LEGACY_EVENT,name:'既存のポータル'});
-  return list;
+    list.push({id:PORTAL_LEGACY_EVENT,name:'従来のポータル',source:'legacy'});
+  return list.map(function(e){
+    const endAt=meta.get(e.id)?.endAt||ends.get(e.id)||0;
+    return Object.assign(e,{endAt:endAt,ended:!!endAt&&Date.now()>=endAt});
+  });
+}
+function portalNewCode_(rows){
+  let code;
+  do{code=portalId_().slice(0,12).toUpperCase();}while(rows.some(e=>e.code===code));
+  return code;
+}
+function portalAdminEvents_(){
+  return portalLock_(function(){
+    const saved=portalRows_('events');
+    return portalCatalog_(saved).map(function(e){
+      let row=saved.find(v=>v.id===e.id);
+      if(!e.ended&&!(row&&row.code)){
+        if(!row){row={id:e.id,name:e.name,source:e.source};saved.push(row);}
+        row.code=portalNewCode_(saved);portalSave_('events',row);
+      }
+      return Object.assign({},e,{code:e.ended?'':row.code});
+    });
+  });
+}
+// 既存の開催予定イベントにもコードを発行する。再実行してもコードは変わらない。
+function prepareOsakaEventCodes(){
+  const events=portalAdminEvents_();
+  console.log('開催中・開催予定 '+events.filter(e=>!e.ended).length+'件、終了 '+events.filter(e=>e.ended).length+'件。');
+}
+function portalEndTime_(v){
+  if(!Number.isSafeInteger(v)||v<=0||!Number.isFinite(new Date(v).getTime()))throw Error('終了日時を入力してください。');
+  return v;
 }
 function portalCreateEvent_(a) {
   admin_(a.pin);
-  const name=portalText_(a.name,80),request=portalText_(a.request,64);
-  if(!/^[a-zA-Z0-9-]{16,64}$/.test(request)) throw Error('イベントを登録し直してください。');
+  const name=portalText_(a.name,80),request=portalText_(a.request,64),endAt=portalEndTime_(a.endAt);
+  if(!/^[a-zA-Z0-9-]{16,64}$/.test(request))throw Error('イベントを登録し直してください。');
   const id='ev-'+request;
   return portalLock_(function(){
-    const events=portalCatalog_(), prior=events.find(function(e){return e.id===id;});
-    if(prior && prior.name===name) return prior;
-    if(prior || events.some(function(e){return e.name===name;})) throw Error('同じ名前のイベントが登録されています。');
-    const event={id:id,name:name};
+    const saved=portalRows_('events'), events=portalCatalog_(saved), prior=saved.find(e=>e.id===id);
+    if(prior&&prior.name===name&&prior.endAt===endAt)return Object.assign({},prior,{ended:Date.now()>=endAt});
+    if(prior||events.some(e=>e.name===name))throw Error('同じ名前のイベントが登録されています。');
+    const event={id:id,name:name,source:'portal',endAt:endAt,code:portalNewCode_(saved)};
     portalSave_('events',event);
-    return event;
+    return Object.assign({},event,{ended:Date.now()>=endAt});
+  });
+}
+function portalSetEnd_(a){
+  admin_(a.pin);
+  const endAt=portalEndTime_(a.endAt);
+  portalLock_(function(){
+    const saved=portalRows_('events'),e=portalOwn_(portalCatalog_(saved),a.event);
+    const row=saved.find(v=>v.id===e.id)||{id:e.id,name:e.name,source:e.source};
+    row.endAt=endAt;portalSave_('events',row);
+  });
+  return portalAdminEvents_();
+}
+function portalByCode_(input){
+  const code=String(input||'').replace(/[\s-]/g,'').toUpperCase();
+  const fail='イベントコードを確認してください。終了したイベントにはログインできません。';
+  if(!/^[A-F0-9]{12}$/.test(code))throw Error(fail);
+  const rows=portalRows_('events'), row=rows.find(e=>e.code===code);
+  if(!row)throw Error(fail);
+  const e=portalCatalog_(rows).find(e=>e.id===row.id&&!e.ended);
+  if(!e)throw Error(fail);
+  return e;
+}
+function portalEntry_(a){
+  const e=portalByCode_(a.code);
+  return {event:{id:e.id,name:e.name,endAt:e.endAt},teams:portalTeams_(e.id).map(g=>({id:g.id,name:g.name}))};
+}
+function portalJoin_(a){
+  const name=portalText_(a.name,50),key=String(a.key||'');
+  if(!/^[a-f0-9]{64}$/.test(key))throw Error('もう一度ログインしてください。');
+  return portalLock_(function(){
+    const e=portalByCode_(a.code),team=portalOwn_(portalTeams_(e.id),a.team);
+    const hash=portalHash_(key),members=portalRows_('members');
+    let m=members.find(v=>v.key===hash);
+    if(m&&(portalEventOf_(m)!==e.id||m.name!==name||!m.teams.includes(team.id)))throw Error('登録内容を確認してください。');
+    if(!m){m={id:portalId_(),event:e.id,name:name,teams:[team.id],key:hash,generation:portalId_()};portalSave_('members',m);}
+    return {name:m.name,events:[{id:e.id,name:e.name,memberId:m.id,endAt:e.endAt}]};
   });
 }
 function portalAccount_(key, members) {
@@ -99,6 +176,7 @@ function portalAccount_(key, members) {
 function portalMember_(key,event) {
   const members=portalRows_('members'),account=portalAccount_(key,members);
   const member=members.find(function(m){return (m.account||m.id)===account.id && portalEventOf_(m)===event;});
+  if(member&&!portalCatalog_().some(e=>e.id===event&&!e.ended))throw Error('このイベントは終了しました。');
   if(!member)throw Error('このイベントには参加していません。');
   return Object.assign({},member,{generation:account.generation});
 }
@@ -106,8 +184,8 @@ function portalMemberEvents_(key) {
   const members=portalRows_('members'),account=portalAccount_(key,members);
   const memberships=new Map(members.filter(function(m){return (m.account||m.id)===account.id;})
     .map(function(m){return [portalEventOf_(m),m.id];}));
-  const events=portalCatalog_().filter(function(e){return memberships.has(e.id);})
-    .map(function(e){return {id:e.id,name:e.name,memberId:memberships.get(e.id)};});
+  const events=portalCatalog_().filter(function(e){return !e.ended&&memberships.has(e.id);})
+    .map(function(e){return {id:e.id,name:e.name,endAt:e.endAt,memberId:memberships.get(e.id)};});
   return {name:account.name,events:events};
 }
 function portalAdminView_(event){
@@ -123,6 +201,7 @@ function portalAdmin_(a) {
   const event=a.event || PORTAL_LEGACY_EVENT;
   if(event!==PORTAL_LEGACY_EVENT) portalOwn_(portalCatalog_(),event);
   if(a.action==='adminState')return portalAdminView_(event);
+  if(portalCatalog_().some(e=>e.id===event&&e.ended))throw Error('このイベントは終了しました。');
   return portalLock_(function(){
     const teams=portalTeams_(event), members=portalInEvent_('members',event);
     if(a.action==='addTeam'){
@@ -253,6 +332,7 @@ function portalInbox_(a){
     const members=portalRows_('members'),m=portalOwn_(members,d.member);
     const account=m.account?portalOwn_(members,m.account):m;
     if(account.generation!==d.generation)throw Error('通知を登録し直してください。');
+    if(!portalCatalog_().some(e=>e.id===portalEventOf_(m)&&!e.ended))return a.action==='inbox'?[]:true;
     const now=Date.now(),events=portalEvents_(d,m,portalRows_('tasks'),now);
     if(a.action==='inbox')return events.slice(0,20);
     const ids=new Set(Array.isArray(a.ids)?a.ids:[]);
@@ -266,10 +346,13 @@ function portalInbox_(a){
 function portalTick_(){
   const batch=portalLock_(function(){
     const members=new Map(portalRows_('members').map(function(m){return [m.id,m];})), tasks=portalRows_('tasks'), now=Date.now();
-    return portalRows_('devices').filter(function(d){
+    const devices=portalRows_('devices').filter(d=>d.enabled&&now-d.sent>=120000);
+    if(!devices.length)return [];
+    const active=new Set(portalCatalog_().filter(e=>!e.ended).map(e=>e.id));
+    return devices.filter(function(d){
       const m=members.get(d.member);
       const account=m&&members.get(m.account||m.id);
-      return d.enabled&&account&&d.generation===account.generation&&now-d.sent>=120000&&portalEvents_(d,m,tasks,now).length;
+      return account&&active.has(portalEventOf_(m))&&d.generation===account.generation&&portalEvents_(d,m,tasks,now).length;
     }).sort(function(a,b){return a.sent-b.sent;}).slice(0,80).map(function(d){d.sent=now;portalSave_('devices',d);return d;});
   });
   if(!batch.length)return;
@@ -287,7 +370,10 @@ function portalTick_(){
 }
 function portalApi_(a){
   if(!a||typeof a!=='object')throw Error('操作を指定してください。');
-  if(a.action==='adminEvents'||a.action==='listEvents'){admin_(a.pin);return portalCatalog_();}
+  if(a.action==='adminEvents'||a.action==='listEvents'){admin_(a.pin);return portalAdminEvents_();}
+  if(a.action==='eventEntry')return portalEntry_(a);
+  if(a.action==='joinEvent')return portalJoin_(a);
+  if(a.action==='setEnd')return portalSetEnd_(a);
   if(a.action==='memberEvents')return portalMemberEvents_(a.key);
   if(a.action==='createEvent')return portalCreateEvent_(a);
   if(['adminState','addTeam','member','addTask'].includes(a.action))return portalAdmin_(a);

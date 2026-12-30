@@ -24,6 +24,7 @@ const ctx={getTournaments:()=>({list:[{id:'T-example',name:'在庫登録済み�
   DriveApp:{getFolderById:()=>({getFilesByName:n=>({hasNext:()=>files.has(n),next:()=>files.get(n)}),createFile:blob=>{const f={getId:()=>blob.n,getBlob:()=>({getBytes:()=>blob.b})};files.set(blob.n,f);return f;}}),getFileById:n=>files.get(n)},
   vapidKeys_:()=>({}),vapidAuth_:()=> 'mock',UrlFetchApp:{fetchAll:req=>{deliveries.push(...req.map(r=>r.url));return req.map(()=>({getResponseCode:()=>201}));}}};
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'Portal.gs'),'utf8'),ctx);
+ctx.portalInventoryEnds_=()=>new Map();
 ctx.portalRows_=table=>Array.from(store[table].values(),copy);
 ctx.portalSave_=(table,o)=>{if(failWrite&&table==='tasks'&&o.done){failWrite=false;throw Error('書き込み再試行');}store[table].set(o.id,copy(o));};
 const api=(action,fields={})=>ctx.portalApi_({action,...fields}),manage=(action,fields)=>api(action,{...fields,pin:adminKey});
@@ -55,15 +56,15 @@ assert.ok(!deliveries.includes(dc.endpoint));console.log('PASS: 時刻・担当�
 
 // 同じサービス名・同じ表示名でも、イベントをまたいで認証・閲覧・配信しない。
 const request=crypto.randomUUID();
-const first=manage('createEvent',{name:'テストイベントA',request});
-const second=manage('createEvent',{name:'テストイベントB',request:crypto.randomUUID()});
-assert.equal(manage('createEvent',{name:first.name,request}).id,first.id);
+const first=manage('createEvent',{endAt:now+86400000,name:'テストイベントA',request});
+const second=manage('createEvent',{endAt:now+86400000,name:'テストイベントB',request:crypto.randomUUID()});
+assert.equal(manage('createEvent',{endAt:now+86400000,name:first.name,request}).id,first.id);
 assert.throws(()=>api('createEvent',{name:'権限なし',request:crypto.randomUUID()}));
-assert.throws(()=>manage('createEvent',{name:first.name,request:crypto.randomUUID()}));
+assert.throws(()=>manage('createEvent',{endAt:now+86400000,name:first.name,request:crypto.randomUUID()}));
 assert.throws(()=>api('listEvents'));assert.throws(()=>api('adminEvents'));
 const publicEvents=manage('adminEvents');
 assert.ok(publicEvents.some(e=>e.id==='T-example')&&publicEvents.some(e=>e.id==='osaka-existing'));
-assert.ok(publicEvents.every(e=>Object.keys(e).sort().join(',')==='id,name'));
+assert.ok(publicEvents.every(e=>e.code.length===12&&!e.ended));
 const foodFor=e=>manage('adminState',{event:e.id}).teams.find(t=>t.food).id;
 const foodA=foodFor(first),foodB=foodFor(second);
 const enroll=(e,team)=>manage('member',{event:e.id,name:'スタッフ',teams:[team]});
@@ -110,3 +111,30 @@ assert.throws(()=>api('memberEvents',{key:alice.code}));
 assert.deepEqual(allowed(replacement),[first.id,second.id]);
 assert.throws(()=>inbox(linkedDevice));assert.throws(()=>inbox(deviceA));
 console.log('PASS: 管理者専用のイベント管理、ログイン後の参加イベント選択、同名の別人・既存コード・全イベントの再発行');
+
+const setup=manage('adminEvents'),existing=setup.find(e=>e.id==='T-example');
+assert.equal(manage('adminEvents').find(e=>e.id===existing.id).code,existing.code);
+assert.equal(new Set(setup.map(e=>e.code)).size,setup.length);
+const entry=api('eventEntry',{code:existing.code.toLowerCase().match(/.{4}/g).join('-')});
+assert.equal(entry.event.id,existing.id);
+assert.ok(!JSON.stringify(entry).includes(existing.code));
+const profile={code:existing.code,key:crypto.randomBytes(32).toString('hex'),name:'テスト担当',team:entry.teams[0].id};
+const me=api('joinEvent',profile).events[0].memberId;
+assert.equal(api('joinEvent',profile).events[0].memberId,me);
+const another=api('joinEvent',{...profile,key:crypto.randomBytes(32).toString('hex')}).events[0].memberId;
+assert.notEqual(me,another);
+assert.throws(()=>api('joinEvent',{...profile,team:foodA}));
+assert.throws(()=>api('state',{event:first.id,key:profile.key}));
+assert.throws(()=>api('eventEntry',{code:profile.key}));
+assert.throws(()=>api('setEnd',{event:existing.id,endAt:now+1000}));
+const dev=registerFor(existing,profile.key);
+manage('addTask',{event:existing.id,team:profile.team,assignee:me,title:'テスト',request:crypto.randomUUID(),due:now+1000});
+manage('setEnd',{event:existing.id,endAt:now+1000});now+=1000;
+assert.throws(()=>api('eventEntry',{code:existing.code}));
+assert.throws(()=>api('joinEvent',profile));
+assert.throws(()=>api('state',{event:existing.id,key:profile.key}));
+assert.deepEqual(allowed(profile.key),[]);
+assert.equal(inbox(dev).length,0);
+assert.equal(manage('adminEvents').find(e=>e.id===existing.id).ended,true);
+assert.throws(()=>manage('createEvent',{name:'日時なし',request:crypto.randomUUID()}));
+console.log('PASS: イベントコード自動発行・既存イベント・本人登録・同名分離・終了時刻ちょうどの非表示と配信停止');
