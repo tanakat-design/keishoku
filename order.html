@@ -130,10 +130,12 @@ async function load() {
     if (S.table && !(d.tables || []).some(x => x.table === S.table)) { S.table = ''; S.seat = ''; }
     const sn = Number(S.seat);
     if (S.seat && !(sn >= 1 && sn <= seatsOf(S.table) && sn === Math.floor(sn))) S.seat = '';
+    S.imgVersion??=Object.create(null);
+    for(const n of Object.keys(S.imgs))if(!d.info[n]?.img||S.imgVersion[n]!==d.info[n].v)delete S.imgs[n];
     const need = Object.keys(d.info).filter(n => d.info[n].img && !S.imgs[n]);
     if (need.length) {
-      const im = await call('getPopImages', need.slice(0, 30));
-      Object.keys(im).forEach(n => { S.imgs[n] = im[n]; });
+      const im = await call('getPopImages', need.slice(0, 30), P.tid);
+      Object.keys(im).forEach(n => { S.imgs[n] = im[n]; S.imgVersion[n]=d.info[n].v; });
     }
     // 注文結果や送信待ちの表示を、定期取得で閉じてしまわない
     if (S.view === 'load' || S.view === 'error' || S.view === 'menu') S.view = 'menu';
@@ -296,7 +298,7 @@ function menuCards(list) {
     const c = S.qty[x.base] || 0, tk = ticketOf(x.info), img = S.imgs[x.base];
     return `<div class="it">
       <div class="ph">${img ? `<img src="${esc(img)}" alt="">` : esc(Array.from(x.base)[0] || '')}</div>
-      <div class="nm">${esc(x.base)}${tk ? `<div class="tk">ドリチケ${tk}枚</div>` : ''}</div>
+      <div class="nm">${esc(x.base)}${x.info.planQty!=null?'<small>　予定'+esc(x.info.planQty)+'個</small>':''}${tk ? `<div class="tk">ドリチケ${tk}枚</div>` : ''}</div>
       <div class="qty"><button onclick="bump(${i},-1)" ${c ? '' : 'disabled'}>−</button><span>${c}</span><button onclick="bump(${i},1)">＋</button></div>
     </div>`;
   };

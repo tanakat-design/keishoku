@@ -441,7 +441,7 @@ function render() {
       const badge = t.st === 'on' ? '<span class="st on">販売中</span>' : t.st === 'soon' ? `<span class="st soon">${esc(t.from)}から販売</span>` : '';
       return `<div class="tile ${t.st === 'sold' || t.st === 'ended' ? 'sold' : t.st}">
         <div class="ph">${img ? `<img src="${img}" alt="">` : `<span class="ini">${esc(Array.from(t.base)[0] || '')}</span>`}${t.st === 'sold' || t.st === 'ended' ? '<div class="band">SOLD OUT</div>' : ''}</div>
-        <div class="cap"><div class="nm">${esc(t.base)}</div><div class="row"><span class="pr">${price}</span>${badge}</div></div></div>`;
+        <div class="cap"><div class="nm">${esc(t.base)}${t.info.planQty!=null?' <small>予定'+esc(t.info.planQty)+'個</small>':''}</div><div class="row"><span class="pr">${price}</span>${badge}</div></div></div>`;
     }).join('')}</div>` : `<div class="empty">${P.mode === 'now' ? '現在販売中の軽食はありません' : '本日の軽食はありません'}</div>`}</main>
     <div class="ctl"><button onclick="toggleMode()">${P.mode === 'now' ? '表示：販売中のみ → 全品目に切替' : '表示：全品目 → 販売中のみに切替'}</button><button onclick="toggleOrient()">向き：${({ h: '横', v: '縦', v2: '縦（上下逆）' })[P.orient]} → 切替</button><button onclick="fs()">全画面</button>${P.demo ? '<label>写真を選ぶ<input type="file" accept="image/*" multiple onchange="demoPick(this)"></label><button onclick="demoClear()">見本の絵に戻す</button>' : '<button onclick="backToPick()">イベントを変更</button>'}</div>`;
   // 表示内容が前回と同じなら作り直さず時計だけ更新する（写真を含む画面全体の再構築とスクロールのやり直しを避ける）
@@ -567,7 +567,7 @@ async function load() {
     Object.keys(S.cache).forEach(n => { if (!d.info[n] || !d.info[n].img) { delete S.cache[n]; dbDel(n); } });
     Object.keys(S.imgs).forEach(n => { if (!d.info[n] || !d.info[n].img) { URL.revokeObjectURL(S.imgs[n]); delete S.imgs[n]; delete S.imgV[n]; } });
     if (need.length) {
-      const im = await call(ac.signal, 'getPopImages', need);
+      const im = await call(ac.signal, 'getPopImages', need, P.tid);
       if (gen !== S.gen) return;
       need.forEach(n => { if (im[n]) { setImg(n, d.info[n].v, im[n]); S.cache[n] = { v: d.info[n].v, d: im[n] }; dbPut(n, d.info[n].v, im[n]); } });
     }
