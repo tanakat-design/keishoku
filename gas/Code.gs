@@ -338,14 +338,16 @@ function adminList(pin) {
   return tournaments_().map(adminInventoryView_);
 }
 function adminInventoryView_(t){
-    const c = config_(t.id);
-    return {
-      id: t.id, name: t.name, staffPin: t.staffPin, active: t.active,
-      days: Object.keys(c).sort().map(function (d) {
-        // 支払いも返す。返さないと、管理画面で開いて保存し直したときに支払方法・支払金額が空で上書きされる
-        return { date: d, items: c[d].map(function (i) { return { name: i.name, stock: i.stock, store: i.store, recv: i.recv, exp: i.exp, method: i.method, addr: i.addr, tel: i.tel, pay: i.pay, amt: i.amt }; }) };
-      }),
-    };
+  const version=typeof portalMealMeta_==='function'?{stockVersion:portalMealMeta_(t.id).stockVersion||''}:{};
+  const c = config_(t.id);
+  return {
+    id: t.id, name: t.name, staffPin: t.staffPin, active: t.active,
+    ...version,
+    days: Object.keys(c).sort().map(function (d) {
+      // 支払いも返す。返さないと、管理画面で開いて保存し直したときに支払方法・支払金額が空で上書きされる
+      return { date: d, items: c[d].map(function (i) { return { name: i.name, stock: i.stock, store: i.store, recv: i.recv, exp: i.exp, method: i.method, addr: i.addr, tel: i.tel, pay: i.pay, amt: i.amt }; }) };
+    }),
+  };
 }
 
 function adminSave(pin, f) {
@@ -358,6 +360,13 @@ function adminSave(pin, f) {
     const days = f.days || [];
     if (!days.length) throw new Error('開催日を1日以上登録してください');
     const id = str_(f.id) || ('T' + Utilities.formatDate(new Date(), TZ, 'yyMMddHHmmss'));
+    let linkedMenu=null;
+    if(typeof portalFinishStock_==='function' && f.id){
+      const meta=portalMealMeta_(id);
+      portalFinishStock_(id,meta);
+      if(f.stockVersion!==undefined && f.stockVersion!==(meta.stockVersion||''))throw Error('軽食提案が承認され、在庫が更新されました。最新の在庫を開き直してください。');
+      if(meta.stockVersion)linkedMenu=portalMealMenu_(id);
+    }
     const seen = new Set();
     const stockRows = [];
     days.forEach(function (d) {
@@ -369,7 +378,11 @@ function adminSave(pin, f) {
       if (!items.length) throw new Error(date + ' の品目を1つ以上登録してください');
       const names = new Set();
       items.forEach(function (i, k) {
-        const n = str_(i.name);
+        const base=str_(i.name);
+        const candidates=(linkedMenu?.lines||[]).filter(r=>r.date===date&&(r.stockName===base||r.name===base||r.name===popBase_(base))&&r.store===str_(i.store)&&r.recv===hm2_(i.recv));
+        const expiry=str_(i.exp).replace('T',' ');
+        const linked=candidates.find(r=>r.stockName===base)||candidates.find(r=>r.exp===expiry)||(candidates.length===1?candidates[0]:null);
+        const n = linked?.stockName||base;
         const s = Number(i.stock);
         if (!n) throw new Error(date + ' に品目名が空の行があります');
         if (names.has(n)) throw new Error(date + ' の「' + n + '」が重複しています');
@@ -1467,6 +1480,12 @@ function tournaments_() {
 }
 
 function config_(tid) {
+  const map=rawConfig_(tid);
+  if(typeof portalOperationalStock_==='function')portalOperationalStock_(tid,map); // 大阪版のみ
+  return map;
+}
+
+function rawConfig_(tid) {
   const map = {};
   rows_(SH.STOCK).forEach(function (r) {
     if (str_(r[0]) !== tid) return;
@@ -1476,7 +1495,6 @@ function config_(tid) {
       method: str_(r[9]), addr: str_(r[10]), tel: str_(r[11]), pay: str_(r[12]), amt: str_(r[13]) });
   });
   Object.keys(map).forEach(function (d) { map[d].sort(function (a, b) { return a.order - b.order; }); });
-  if(typeof portalOperationalStock_==='function')portalOperationalStock_(tid,map); // 大阪版のみ
   return map;
 }
 

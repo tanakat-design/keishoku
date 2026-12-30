@@ -13,6 +13,13 @@ ctx.portalMealPut_=(_id,_kind,payload)=>{const k=crypto.randomUUID();files.set(k
 ctx.bizDate_=()=>day;ctx.popMaster_=()=>Object.create(null);ctx.popPrices_=()=>Object.create(null);
 ctx.limitCheck_=ctx.notifyPush_=ctx.webPush_=()=>{};ctx.newOrderId_=crypto.randomUUID;
 ctx.append_=(name,rows)=>db.set(name,[...(db.get(name)||[]),...rows]);
+ctx.sheet_=name=>({getRange:(row,col,n,width)=>({setValues(values){
+  assert.equal(col,1);assert.equal(n,values.length);
+  const data=(db.get(name)||[]).slice();
+  values.forEach((v,i)=>{assert.equal(v.length,width);data[row-2+i]=v;});db.set(name,data);
+}})});
+ctx.replace_=(name,remove,rows)=>db.set(name,[...(db.get(name)||[]).filter(r=>!remove(r)),...rows]);
+ctx.ensureSheet_=ctx.tournSheet_=()=>{};
 db.set(sh.TOURN,['a','b'].map(id=>[id,'大会'+id,'','有効','','受付中','','qr-'+id]));
 db.set(sh.TABLE,['a','b'].map(id=>[id,'1',3,'','有効','','']));
 function request(fn,...args){const r=ctx.doPost({postData:{contents:JSON.stringify({fn,args})}});if(!r.ok)throw Error(r.error);return r.result;}
@@ -53,3 +60,56 @@ const last=manage('mealPlan');save('approveMealPlan',last.revision,[{...line,sto
 assert.equal(request('getPopState','a',day).items[0].sold,true);
 assert.throws(()=>request('placeOrder','a','qr-a','1',1,[{name:'品目A',qty:1}],crypto.randomUUID()));
 console.log('PASS: 下書き・承認・再送・同時編集・失敗時の整合、大会別の公開メニュー・画像・注文実受付');
+
+// 実際の在庫設定、受取・締めAPI、POP、卓上注文を一度の承認でそろえる。
+const later='2027-02-11',staff=String(crypto.randomInt(100000,1000000)),stockRow=(id,d,name,qty,recv)=>[id,'大会'+id,d,1,name,qty,'西店',recv,'','配達','','','請求書',''];
+db.get(sh.TOURN).push(['c','大会c',staff,'有効','','停止','','qr-c']);
+const elsewhere=stockRow('b',day,'別大会',99,'10:00');
+db.get(sh.STOCK).push(stockRow('c',day,'お茶',1,'10:00'),elsewhere,stockRow('c',day,'手入力品',3,'12:00'));
+const draftLines=[{...line,name:'お茶',store:'西店',source:'お茶',stock:'12'},
+  {...line,name:'お茶',store:'西店',recv:'18:00',stock:'7'}, {...line,name:'パン',store:'東店',date:later,stock:'4'}];
+const callC=(action,args={})=>manage(action,{event:'c',...args});
+const approveC=(lines,revision,request=crypto.randomUUID())=>callC('approveMealPlan',{draft:{lines},revision,request});
+const stockC=()=>db.get(sh.STOCK).filter(r=>r[0]==='c');
+const tableConfig=JSON.stringify(db.get(sh.TABLE)),settings=JSON.stringify(db.get(sh.TOURN));
+const before=callC('mealContext');
+callC('saveMealPlan',{revision:0,request:crypto.randomUUID(),draft:{lines:draftLines}});
+assert.deepEqual(stockC().map(r=>r[5]),[1,3]);
+const receipt=approveC(draftLines,1);
+assert.equal(receipt.approved,true);assert.equal(stockC().length,4);assert.ok(db.get(sh.STOCK).includes(elsewhere));
+const first=stockC().find(r=>r[4]==='お茶');assert.equal(first[5],12);assert.equal(first[9],'配達');assert.equal(first[12],'請求書');
+assert.deepEqual(stockC().filter(r=>r[7]==='18:00').map(r=>r[5]),[7]);
+for(const state of [request('getPopState','c',day),request('getOrderMenu','c','qr-c')]){
+  assert.equal(state.info['お茶'].planQty,19);assert.equal(state.info['お茶'].price,2);
+}
+assert.equal(request('getOrderMenu','c','qr-c').open,false);assert.equal(request('getPopImages',['お茶'],'c')['お茶'],photo);
+assert.equal(JSON.stringify(db.get(sh.TABLE)),tableConfig);assert.equal(JSON.stringify(db.get(sh.TOURN)),settings);
+assert.equal(request('getDayState','c',staff,day).items.find(r=>r.name==='お茶').stock,12);
+assert.ok(request('markReceived','c',staff,day,'西店','10:00','テスト',true).received['西店|10:00']);
+request('submitClose','c',staff,day,[{item:'お茶',remain:3}],'テスト');
+assert.deepEqual(Array.from(db.get(sh.CLOSE).find(r=>r[0]==='c')).slice(3,7),['お茶',12,3,9]);
+assert.throws(()=>request('adminSave',pin,before),/最新の在庫/);
+const savedHistory=JSON.stringify(db.get(sh.CLOSE)),dedup=crypto.randomUUID();
+const revised=[{...draftLines[0],stock:'21'},{...draftLines[1],recv:'21:00',stock:'6'}];
+approveC(revised,2,dedup);approveC(revised,2,dedup);
+assert.equal(stockC().length,3);assert.ok(stockC().some(r=>r[4]==='手入力品'));
+assert.ok(stockC().every(r=>r[7]!=='18:00'&&r[2]!==later));
+assert.equal(request('getPopState','c',day).info['お茶'].planQty,27);
+assert.equal(JSON.stringify(db.get(sh.CLOSE)),savedHistory);
+const append=ctx.append_;ctx.append_=(name,rows)=>{if(name===sh.STOCK)throw Error('模擬書込中断');return append(name,rows);};
+const next=[{...revised[0],stock:'30'},revised[1],{...draftLines[2]}],retry=crypto.randomUUID();
+assert.throws(()=>approveC(next,3,retry),/模擬書込中断/);
+assert.ok(JSON.parse(props.get('MEAL_PLAN_c')).pendingStock);
+assert.equal(request('getDayState','c',staff,day).items.find(r=>r.name==='お茶').stock,30);
+assert.equal(request('getPopState','c',later).info['パン'].planQty,4);
+ctx.append_=append;
+assert.equal(approveC(next,3,retry).revision,4);assert.equal(stockC().length,4);assert.ok(!JSON.parse(props.get('MEAL_PLAN_c')).pendingStock);
+assert.equal(JSON.stringify(db.get(sh.TOURN)),settings);assert.deepEqual(db.get(sh.STOCK).find(r=>r[0]==='b'),elsewhere);
+// 旧承認版は、未承認の下書きがあっても最後の承認内容だけを在庫に引き継ぐ。
+const legacyMenu=ctx.portalMealPut_('b','menu',{version:'legacy',lines:[{...draftLines[0],stock:8}],products:[{name:'お茶',price:2,img:photo}]});
+props.set('MEAL_PLAN_b',JSON.stringify({menu:legacyMenu,revision:2,approved:false,approvedAt:1}));
+vm.runInContext("portalMenuMemo_.delete('b')",ctx);
+const legacy=manage('mealContext',{event:'b'});
+assert.equal(legacy.stockVersion,'legacy');assert.equal(db.get(sh.STOCK).filter(r=>r[0]==='b'&&r[5]===8).length,1);
+assert.equal(manage('mealPlan',{event:'b'}).approved,false);
+console.log('PASS: 在庫シート・受取・日次締め、3画面の再承認、旧版移行、途中再開、他大会・手入力・履歴の保持');
