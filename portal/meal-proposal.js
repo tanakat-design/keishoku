@@ -22,6 +22,7 @@ async function openOsakaApproval(id, button) {
     report.revision=saved.revision;
     report.approved=saved.approved;
     report.approvedAt=saved.approvedAt;
+    report.legacyWithdrawal=saved.legacyWithdrawal;report.stockPreserved=saved.stockPreserved;
     report.draft=saved.draft||{lines:tournament.days.flatMap(day=>day.items.map(it=>{
       const name=String(it.name).replace(/(（[^）]*）)+$/,'').trim(),product=report.products.get(name);
       return {date:day.date,name,source:it.name,store:it.store||'',recv:it.recv||'',exp:String(it.exp||'').replace(' ','T'),
@@ -335,8 +336,8 @@ function proposalEditor(report){
       +'<button type="button" class="link" data-remove>この行を外す</button></div></details>';
   };
   return '<section class="card proposal-edit"><h2>提案明細</h2><div id="proposalLines">'+report.draft.lines.map(lineHtml).join('')+'</div><button type="button" class="btn-sub" id="proposalAdd">品目を追加</button>'
-    +'<div class="btns"><button type="button" id="saveProposal" class="btn-sub">下書き保存</button><label><input type="checkbox" id="approveProposal" '+(report.approved?'checked disabled':'')+'> 承認してPOP・軽食管理・卓上注文に反映</label></div><p class="meta">店舗への発注は別途行ってください。</p>'
-    +'<p id="planStatus" role="status">'+(report.approved?'承認済み：POP・軽食管理・卓上注文に反映しました。':report.approvedAt?'下書き（前回の承認内容を公開中）':'下書き')+'</p></section>';
+    +'<div class="btns"><button type="button" id="saveProposal" class="btn-sub">下書き保存</button><label><input type="checkbox" id="approveProposal" '+(report.approved?'checked':'')+'> '+(report.approved?'承認済み（チェックを外して取り消し）':'承認してPOP・軽食管理・卓上注文に反映')+'</label></div><p class="meta">店舗への発注は別途行ってください。</p>'
+    +'<p id="planStatus" role="status">'+(report.approved?'承認済み：POP・軽食管理・卓上注文に反映しました。':report.approvedAt?'下書き（前回の承認内容を公開中）':report.stockPreserved?'下書き（公開を取り消しました。以前の在庫設定は軽食管理に残っています）':'下書き')+'</p></section>';
 }
 function bindProposalEditor(report){
   const editor=app.querySelector('.proposal-edit'),lines=document.getElementById('proposalLines');
@@ -375,21 +376,31 @@ function bindProposalEditor(report){
     report.draft.sheetText='';updateProposalPreview(report);render();
     app.querySelector('.proposal-edit details:last-child input')?.focus();
   };
-  async function save(publish){
+  async function save(action){
+    const publish=action==='approveMealPlan',withdraw=action==='withdrawMealPlan';
     if(report.saving||report.readingPhoto)return;
-    report.saving=true;const request=report.request?.publish===publish?report.request:{publish,id:crypto.randomUUID()};report.request=request;
-    app.inert=true;status.textContent=publish?'承認内容を反映中…':'保存中…';
+    report.saving=true;const request=report.request?.action===action?report.request:{action,id:crypto.randomUUID()};report.request=request;
+    app.inert=true;status.textContent=withdraw?'承認を取り消し中…':publish?'承認内容を反映中…':'保存中…';
     try{
-      const state=await call('portal',{action:publish?'approveMealPlan':'saveMealPlan',pin:S.admin.pin,event:report.original.id,
-        revision:report.revision,request:request.id,draft:report.draft});
+      const state=await call('portal',{action,pin:S.admin.pin,event:report.original.id,
+        revision:report.revision,request:request.id,...(withdraw?{}:{draft:report.draft})});
       Object.assign(report,state);report.request=null;
-      if(publish)window.frameElement?.dispatchEvent(new Event('portal:published'));
-      updateProposalPreview(report);render();if(!publish)document.getElementById('planStatus').textContent='下書きを保存しました';
+      if(publish){report.legacyWithdrawal=false;report.stockPreserved=false;}
+      if(publish||withdraw)window.frameElement?.dispatchEvent(new Event('portal:published'));
+      updateProposalPreview(report);render();if(!publish&&!withdraw)document.getElementById('planStatus').textContent='下書きを保存しました';
     }catch(err){check.checked=report.approved;status.textContent=errMsg(err);}
     finally{report.saving=false;app.inert=false;}
   }
-  document.getElementById('saveProposal').onclick=()=>save(false);
-  check.onchange=()=>{if(check.checked)save(true);};
+  document.getElementById('saveProposal').onclick=()=>save('saveMealPlan');
+  check.onchange=()=>{
+    const withdrawing=!check.checked;
+    check.checked=!!report.approved;
+    const message=withdrawing
+      ? 'この軽食提案の承認を取り消し、下書きに戻しますか？'+(report.legacyWithdrawal?' 承認前の控えがないため、対象品目の公開を止め、軽食管理の在庫は残します。':' POP・軽食管理・卓上注文への今回の反映を取り消します。')
+      : 'この軽食提案を承認し、POP・軽食管理・卓上注文に反映しますか？';
+    if(!window.confirm(message))return;
+    return save(withdrawing?'withdrawMealPlan':'approveMealPlan');
+  };
 }
 function downloadProposalHtml(report) {
   const html = `<!doctype html>

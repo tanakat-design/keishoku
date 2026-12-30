@@ -61,6 +61,25 @@ async function main(){
     frame.contentWindow={location:url,portalMealReady:Promise.resolve(),openPortalMealArea(pin,id){assert.equal(pin,'fixture');assert.equal(id,'event');opened=true;}};
     await frame.onload();assert.ok(opened);assert.ok(get('main').hidden);
   }
+  const proposalSource=read('meal-proposal.js');
+  const uiElements=new Map(),take=id=>{if(!uiElements.has(id))uiElements.set(id,{});return uiElements.get(id);};
+  const calls=[],prompts=[],events=[];
+  const sandbox=vm.createContext({app:{querySelector:take},document:{getElementById:take},S:{admin:{pin:'fixture'}},
+    esc:String,crypto:require('node:crypto'),Event,window:{confirm:msg=>{prompts.push(msg);return sandbox.accept;},frameElement:{dispatchEvent:e=>events.push(e.type)}},
+    render(){},errMsg:e=>e.message,call:async(_,a)=>{calls.push(a);if(sandbox.offline)throw Error('通信エラー');
+      return {revision:a.revision+1,approved:a.action==='approveMealPlan',approvedAt:0};}});
+  vm.runInContext(proposalSource,sandbox);vm.runInContext('updateProposalPreview=()=>{}',sandbox);
+  const report={original:{id:'event'},approved:true,revision:1,draft:{lines:[]},legacyWithdrawal:false};sandbox.report=report;
+  assert.match(vm.runInContext('proposalEditor(report)',sandbox),/checked[^>]*>[^<]*チェックを外して取り消し/);
+  assert.doesNotMatch(vm.runInContext('proposalEditor(report)',sandbox),/checked disabled/);
+  vm.runInContext('bindProposalEditor(report)',sandbox);
+  const check=take('approveProposal');check.checked=false;await check.onchange();
+  assert.ok(check.checked);assert.equal(calls.length,0);
+  sandbox.accept=true;sandbox.offline=true;check.checked=false;await check.onchange();assert.ok(check.checked);
+  sandbox.offline=false;check.checked=false;await check.onchange();assert.equal(calls[0].request,calls[1].request);
+  assert.equal(calls[1].action,'withdrawMealPlan');assert.equal(calls[1].draft,undefined);assert.equal(report.approved,false);
+  check.checked=true;await check.onchange();assert.equal(calls[2].action,'approveMealPlan');assert.equal(report.approved,true);
+  assert.deepEqual(events,['portal:published','portal:published']);
   const mounted=get('mealFrames').children;
   mounted.find(frame=>frame.dataset.pane==='proposal').handlers['portal:published']();
   assert.deepEqual(mounted.filter(frame=>frame.dataset.menuChanged).map(frame=>frame.dataset.pane),['stock','orders','pop']);
