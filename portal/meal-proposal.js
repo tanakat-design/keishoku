@@ -19,7 +19,7 @@ async function openOsakaApproval(id, button) {
       costs: admin.approvalCosts.get(id), sheet: admin.approvalSheets?.get(id),
     };
     report.original=tournament;
-    report.revision=saved.revision;
+    report.revision=saved.revision;report.review=saved.review;
     report.approved=saved.approved;
     report.approvedAt=saved.approvedAt;
     report.legacyWithdrawal=saved.legacyWithdrawal;report.stockPreserved=saved.stockPreserved;
@@ -326,6 +326,125 @@ function proposalSlot(slot,tournament){
   const matches=tournament.days.filter(d=>d.date.endsWith('-'+md));
   return {date:date[1]?date[1]+'-'+md:matches.length===1?matches[0].date:'',recv:time?time[1].padStart(5,'0'):''};
 }
+
+const mealReviewCss=`
+.review-box{max-width:70rem;margin:0 auto 16px;background:white;border:1px solid #e3d8cf;border-top:4px solid #c86b30;border-radius:12px;padding:clamp(14px,2.4vw,26px);color:#292521}
+.review-box h2{margin:0 0 .4rem;font-size:1.25rem}.review-box p{margin:.45rem 0}.review-box .subtle{font-size:.86rem;color:#61584f}
+.review-dest{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:.9rem 0}.review-dest div{background:#fcf6f1;padding:10px;border-radius:6px}.review-dest strong,.review-dest small{display:block}.review-dest small{margin-top:4px;color:#584c42}
+.review-links{display:flex;gap:12px;flex-wrap:wrap}.review-link{flex:1 1 250px;border-top:1px solid #eadfd6;margin-top:8px;padding-top:10px}.review-link input{width:100%;min-width:0}.review-link .btns{margin:6px 0;display:flex;flex-wrap:wrap}.review-link label{margin:.4rem 0}.review-box button{margin:3px 3px 3px 0}.review-box .primary{background:#c86b30;border:1px solid #985026;color:#18120c;font-weight:700;padding:10px 15px;border-radius:7px}
+@media(max-width:620px){.review-dest{grid-template-columns:1fr}.review-dest div{padding:7px 10px}.review-dest small{display:inline;margin-left:7px}.review-dest strong{display:inline}}@media print{.review-box{display:none}}`;
+function mealDestinations(){
+  return '<div class="review-dest"><div><strong>POP</strong><small>商品名・写真・ドリチケ枚数</small></div><div><strong>軽食管理</strong><small>販売日・店舗・受取便・予定数量</small></div><div><strong>卓上注文</strong><small>商品・写真・ドリチケ枚数・販売日</small></div></div>';
+}
+function mealReviewUrl(event,token){
+  const url=new URL('index.html',location.href);url.searchParams.set('mealReview','1');url.hash=new URLSearchParams({event,token}).toString();return url.href;
+}
+function mealShareBox(report){
+  const review=report.review,grants=review?.grants||{};
+  const modes=[['code','承認コード付き（推奨）'],['link','リンクのみ']];
+  const links=modes.map(([mode,label])=>{
+    const g=grants[mode];
+    const fields=g?'<label>共有URL<input readonly data-share-url value="'+esc(mealReviewUrl(report.original.id,g.token))+'"></label>'
+      +(mode==='code'?'<label>別送する承認コード<input readonly data-share-code value="'+esc(g.code)+'"></label>':'')
+      +'<div class="btns"><button class="btn-sub" data-copy="url">URLをコピー</button>'+(mode==='code'?'<button class="btn-sub" data-copy="code">コードをコピー</button>':'')+'<button class="link" data-stop>共有を停止</button></div>'
+      :'<button type="button" class="'+(mode==='code'?'primary':'btn-sub')+'" data-issue>この形式でリンクを作成</button>';
+    return '<div class="review-link" data-mode="'+mode+'"><strong>'+label+'</strong>'+fields+'</div>';
+  }).join('');
+  const stage=review?.accepted?'共有先で承認済み・3画面に反映済み':Object.keys(grants).length?(report.approved?'上長の確認待ち・3画面には反映済み':'上長の承認待ち'):report.approved?'3画面に反映済み':'下書き';
+  return '<section class="review-box" id="mealShare"><h2>上長に承認を依頼</h2><p>'+esc(stage)+'</p><p>提案を作成 → リンクを共有 → 上長が承認 → 3画面に自動反映</p>'+mealDestinations()
+    +'<p class="subtle">店舗への発注と卓上注文の受付開始は別途行います。内容を変更して保存すると、以前のリンクは無効になります。</p><div class="review-links">'+links+'</div><p role="status" data-share-status></p></section>';
+}
+async function refreshMealReview(report){
+  if(S.admin?.approval!==report||!report.review||report.saving||report.readingPhoto)return;
+  const old=report.review;
+  try{
+    const state=await call('portal',{action:'mealReviewStatus',event:report.original.id,pin:S.admin.pin});
+    if(S.admin?.approval!==report||report.review!==old||report.saving||document.visibilityState==='hidden')return;
+    if(state.review?.accepted&&!old.accepted&&old.grants&&Object.keys(old.grants).some(m=>old.grants[m].token===state.review.grants[m]?.token)){
+      Object.assign(report,state);window.frameElement?.dispatchEvent(new Event('portal:published'));render();
+    }
+  }catch{/* 再表示時に最新の状態を読む。 */}
+}
+function bindMealShare(report){
+  const box=document.getElementById('mealShare');
+  clearInterval(bindMealShare.timer);
+  if(report.review&&!report.review.accepted)bindMealShare.timer=setInterval(()=>{
+    if(!box.isConnected){clearInterval(bindMealShare.timer);return;}
+    if(document.visibilityState==='visible')refreshMealReview(report);
+  },30000);
+  box.onclick=async e=>{
+    const button=e.target.closest('button'),row=button?.closest('[data-mode]');if(!row||report.saving)return;
+    const mode=row.dataset.mode,status=box.querySelector('[data-share-status]');
+    if(button.dataset.copy){
+      const input=row.querySelector('[data-share-'+button.dataset.copy+']');input.select();
+      try{await navigator.clipboard.writeText(input.value);status.textContent='コピーしました。';}
+      catch{status.textContent='選択したテキストをコピーしてください。';}return;
+    }
+    const stop=button.hasAttribute('data-stop');
+    if(stop&&!window.confirm('この形式の共有リンクを停止しますか？'))return;
+    report.saving=true;app.inert=true;
+    status.textContent=stop?'共有を停止中…':'提案を保存してリンクを作成中…';
+    try{
+      const args={event:report.original.id,pin:S.admin.pin,revision:report.revision,mode};
+      if(stop)report.review=await call('portal',{...args,action:'stopMealReview',token:report.review.grants[mode].token});
+      else{
+        if(report.issue?.mode!==mode)report.issue={mode,request:crypto.randomUUID()};
+        const stores=(report.sheet?.stores||[]).map(g=>({name:g.name,qty:g.qty,cost:g.cost,tgt:g.tgt,descriptions:g.items.filter(i=>i.description).map(i=>({name:i.name,text:i.description}))}));
+        Object.assign(report,await call('portal',{...args,action:'issueMealReview',request:report.issue.request,draft:report.draft,stores}));
+        report.issue=null;
+      }
+      render();
+    }catch(err){status.textContent=netMsg(err);}finally{report.saving=false;app.inert=false;}
+  };
+}
+function sharedMealBody(data){
+  const record={name:data.name,days:[]},r={original:record,created:new Date(data.created).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}),products:new Map(),costs:new Map(),draft:{lines:data.lines}};
+  updateProposalPreview(r);
+  if(data.stores?.length){
+    const groups=new Map(data.stores.map(g=>[g.name,{...g,items:new Map(),detailQty:0,detailCost:0,tickets:0,completeTickets:true}]));
+    const issues=[];
+    for(const line of data.lines){
+      const g=groups.get(line.store);if(!g||osakaYen(line.cost)===null)return osakaApprovalBody(r);
+      const key=JSON.stringify([line.name,line.cost,line.price]),qty=Number(line.stock);
+      const i=g.items.get(key)||{name:line.name,stock:0,unitCost:Number(line.cost),tickets:Number(line.price),description:g.descriptions.find(d=>d.name===line.name)?.text||'',slots:[]};
+      i.stock+=qty;i.slots.push([[line.date,line.recv].filter(Boolean).join(' '),qty]);g.items.set(key,i);
+      g.detailQty+=qty;g.detailCost+=qty*Number(line.cost);g.tickets+=qty*Number(line.price);
+    }
+    const stores=Array.from(groups.values());
+    if(stores.every(g=>[g.qty,g.cost,g.tgt].every(Number.isSafeInteger))){
+      for(const g of stores){g.items=[...g.items.values()];if(g.qty!==g.detailQty||g.cost!==g.detailCost)issues.push({store:g.name,times:'対象',qty:g.qty,cost:g.cost,detailQty:g.detailQty,detailCost:g.detailCost});}
+      r.sheet={stores,issues,cost:stores.reduce((s,g)=>s+g.cost,0),profit:stores.reduce((s,g)=>s+g.tgt,0),ticketYen:osakaYen(data.rate)};
+    }
+  }
+  return osakaApprovalBody(r,false);
+}
+async function openSharedMealReview(){
+  const args=Object.fromEntries(new URLSearchParams(location.hash.slice(1)));let code='';
+  document.title='軽食提案の確認・承認｜大阪サービスポータル';hideBar();
+  const card=body=>'<style>'+osakaPlanCss+mealReviewCss+'</style><section class="review-box">'+body+'</section>';
+  const api=action=>call('portal',{action,event:args.event,token:args.token,code});
+  async function read(){
+    app.innerHTML=card('<p role="status">提案を読み込み中…</p>');
+    let data;
+    try{data=await api('readSharedMeal');}
+    catch(err){app.innerHTML=card('<h2>提案を開けませんでした</h2><p role="alert">'+esc(netMsg(err))+'</p><button id="reviewRetry" class="btn-sub">もう一度開く</button>');document.getElementById('reviewRetry').onclick=()=>{code='';return read();};return;}
+    if(data.requiresCode){
+      app.innerHTML=card('<h2>承認コードを入力</h2><p>担当者から別途届いたコードで軽食提案を開けます。</p><form id="reviewUnlock"><label>承認コード<input id="reviewCode" autocomplete="off" maxlength="24" required></label><button class="primary">提案を開く</button></form>');
+      document.getElementById('reviewUnlock').onsubmit=e=>{e.preventDefault();code=document.getElementById('reviewCode').value.trim();return read();};return;
+    }
+    const header=card('<h2>'+esc(data.name)+' 軽食提案</h2><p role="status">'+(data.accepted?'承認済み・3画面に反映済み':data.applied?'上長の確認待ち。現在の提案は3画面に反映済みです。':'承認待ち。内容を確認して承認すると、次の3画面に自動で設定されます。')+'</p>'+mealDestinations()+'<p class="subtle">店舗への発注と卓上注文の受付開始は別途行います。</p>');
+    app.innerHTML=header+sharedMealBody(data)+(data.accepted?'':card('<button class="primary" id="reviewAccept">この提案を承認する</button><p role="status" id="acceptStatus"></p>'));
+    const accept=document.getElementById('reviewAccept');if(!accept)return;
+    accept.onclick=async()=>{
+      if(accept.disabled||!window.confirm(data.name+'のこの軽食提案を承認しますか？'))return;
+      accept.disabled=true;const note=document.getElementById('acceptStatus');note.textContent='承認を記録中…';
+      try{await api('acceptSharedMeal');await read();window.scrollTo(0,0);}
+      catch(err){note.textContent=netMsg(err);accept.disabled=false;}
+    };
+  }
+  return read();
+}
+
 function proposalEditor(report){
   const lineHtml=(r,i)=>{
     const field=(key,label,type='text')=>'<label>'+label+'<input type="'+type+'" data-field="'+key+'" value="'+esc(r[key]??'')+'"'+(type==='number'?' min="0" step="1"':'')+'></label>';
@@ -342,7 +461,7 @@ function proposalEditor(report){
 function bindProposalEditor(report){
   const editor=app.querySelector('.proposal-edit'),lines=document.getElementById('proposalLines');
   const check=document.getElementById('approveProposal'),status=document.getElementById('planStatus');
-  const dirty=()=>{report.approved=false;report.request=null;check.checked=false;check.disabled=false;status.textContent='未保存の変更があります';};
+  const dirty=()=>{report.approved=false;report.issue=null;if(report.review){report.review=null;document.getElementById('mealShare').outerHTML=mealShareBox(report);bindMealShare(report);}report.request=null;check.checked=false;check.disabled=false;status.textContent='未保存の変更があります';};
   function changeLine(row,key,value){
     dirty();row[key]=value;
     if(key==='price'||key==='img')for(const other of report.draft.lines)if(other.name===row.name)other[key]=value;
@@ -384,7 +503,7 @@ function bindProposalEditor(report){
     try{
       const state=await call('portal',{action,pin:S.admin.pin,event:report.original.id,
         revision:report.revision,request:request.id,...(withdraw?{}:{draft:report.draft})});
-      Object.assign(report,state);report.request=null;
+      Object.assign(report,state);report.request=null;report.review=null;report.issue=null;
       if(publish){report.legacyWithdrawal=false;report.stockPreserved=false;}
       if(publish||withdraw)window.frameElement?.dispatchEvent(new Event('portal:published'));
       updateProposalPreview(report);render();if(!publish&&!withdraw)document.getElementById('planStatus').textContent='下書きを保存しました';
@@ -424,7 +543,7 @@ function downloadProposalHtml(report) {
 function renderOsakaApproval() {
   hideBar();
   const report = S.admin.approval;
-  app.innerHTML = `<style>${osakaPlanCss}</style><nav class="plan-tools" aria-label="承認資料の操作"><button class="btn-sub" id="approvalBack">提案メニューへ</button><button class="btn-sub" id="approvalDownload">HTMLをダウンロード</button><button class="btn-sub" id="approvalPdf">PDFをダウンロード</button><button class="btn-sub" id="approvalPrint">印刷</button></nav>${proposalEditor(report)}<details class="sheet-import"><summary>発注計画表を読み込む</summary><label for="planPaste">「店舗」の見出しから「目標利益合計」の金額行までをコピーして貼り付け</label><textarea id="planPaste"></textarea><label for="ticketRate">ドリチケ1枚の換算額（円・任意）</label><input id="ticketRate" inputmode="numeric" placeholder="要確認"><button class="btn-sub" id="planRead">この大会の資料に反映</button></details>${report.sheet ? '' : '<p class="plan-guide">発注計画表を読み込むと、商品別の単価・数量と店舗別のTGTを取り込めます。</p>'}${osakaApprovalBody(report, false)}`;
+  app.innerHTML = `<style>${osakaPlanCss+mealReviewCss}</style><nav class="plan-tools" aria-label="承認資料の操作"><button class="btn-sub" id="approvalBack">提案メニューへ</button><button class="btn-sub" id="approvalDownload">HTMLをダウンロード</button><button class="btn-sub" id="approvalPdf">PDFをダウンロード</button><button class="btn-sub" id="approvalPrint">印刷</button></nav>${mealShareBox(report)}${proposalEditor(report)}<details class="sheet-import"><summary>発注計画表を読み込む</summary><label for="planPaste">「店舗」の見出しから「目標利益合計」の金額行までをコピーして貼り付け</label><textarea id="planPaste"></textarea><label for="ticketRate">ドリチケ1枚の換算額（円・任意）</label><input id="ticketRate" inputmode="numeric" placeholder="要確認"><button class="btn-sub" id="planRead">この大会の資料に反映</button></details>${report.sheet ? '' : '<p class="plan-guide">発注計画表を読み込むと、商品別の単価・数量と店舗別のTGTを取り込めます。</p>'}${osakaApprovalBody(report, false)}`;
   document.getElementById('planRead').onclick = () => {
     try {
       const rawRate = document.getElementById('ticketRate').value.trim();
@@ -437,12 +556,12 @@ function renderOsakaApproval() {
         return {...when,source:same?.source||'',store:store.name,name:item.name,exp:same?.exp||'',stock:String(qty),price:String(item.tickets??''),
           cost:String(item.unitCost),img:same?.img||report.products.get(item.name)?.img||''};
       })));
-      report.draft={lines:imported,sheetText:document.getElementById('planPaste').value,rate:rawRate};report.approved=false;report.request=null;
+      report.draft={lines:imported,sheetText:document.getElementById('planPaste').value,rate:rawRate};report.approved=false;report.request=null;report.review=null;report.issue=null;
       updateProposalPreview(report);
       render();
     } catch (error) { toast(errMsg(error)); }
   };
-  bindProposalEditor(report);
+  bindMealShare(report);bindProposalEditor(report);
   const sheet = app.querySelector('.osaka-plan');
   const updateCost = input => {
     const value = input.value.trim();
@@ -494,4 +613,4 @@ function renderOsakaApproval() {
   };
 }
 
-Object.assign(window, { openOsakaApproval, renderOsakaApproval });
+Object.assign(window, { openOsakaApproval, renderOsakaApproval, openSharedMealReview });
