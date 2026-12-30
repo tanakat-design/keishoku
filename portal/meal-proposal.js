@@ -178,12 +178,13 @@ function parseOsakaApprovalPlan(text, ticketYen = null) {
       const amount = r.findIndex(v => tidy(v) === '金額');
       const tgt = r.findIndex(v => tidy(v) === 'TGT');
       if (total <= 4 || amount < total || tgt < amount) throw Error('発注計画表の合計・金額・TGT列を確認してください。');
-      header = { slots: r.slice(4, total), total, amount, tgt }; continue;
+      const description = r.findIndex(v => tidy(v) === '商品説明');
+      header = { slots: r.slice(4, total), total, amount, tgt, description }; continue;
     }
     if (!header) continue;
     if (tidy(r[header.amount]) === '発注金額合計') {
       const end = rows[i+1] || [];
-      footer = { cost: asNumber(end[header.amount], '仕入れ合計'), profit: asNumber(end[header.tgt], '目標利益') }; break;
+      footer = { cost: asNumber(end[header.amount], '仕入れ合計'), profit: asNumber(end[header.tgt], '目標利益'), note: tidy(end[header.description]) }; break;
     }
     if (c) {
       if (!block) {
@@ -198,6 +199,7 @@ function parseOsakaApprovalPlan(text, ticketYen = null) {
       if (slots.some(([t,q])=>!t || q<0) || stock<0 || unitCost<0 || slots.reduce((sum,[,n])=>sum+n,0)!==stock || stock*unitCost!==lineCost) throw Error(c+'の数量・金額が明細と合計で一致しません。');
       const key = JSON.stringify([c,unitCost,block.tickets]);
       const item = block.store.items.get(key) || { name:c, stock:0, unitCost, tickets:block.tickets, slots:new Map() };
+      if (!item.description) item.description = tidy(r[header.description]);
       item.stock += stock;
       for(const [t,q] of slots) item.slots.set(t,(item.slots.get(t)||0)+q);
       block.store.items.set(key,item); block.qty+=stock; block.cost+=lineCost;
@@ -221,7 +223,22 @@ function parseOsakaApprovalPlan(text, ticketYen = null) {
     group.items=Array.from(group.items.values());
     for (const item of group.items) item.slots=Array.from(item.slots).sort(([a],[b])=>a.localeCompare(b,'ja',{numeric:true}));
   }
-  return { stores:groups, cost:footer.cost, profit:footer.profit, issues, ticketYen };
+  return { stores:groups, cost:footer.cost, profit:footer.profit, note:footer.note, issues, ticketYen };
+}
+
+function osakaSheetRows(report, store, photos) {
+  const items = store.items.map(item => ({ ...item, image: photos?.get(item.name) || item.image }));
+  for (let start = 0; start < items.length;) {
+    const first = items[start];
+    let end = start + 1;
+    while (first.image && end < items.length && items[end].image === first.image) {
+      items[end].skipSharedPhoto = true;
+      end++;
+    }
+    if (end - start > 1) first.sharedPhotoRows = end - start;
+    start = end;
+  }
+  return items.map(item => osakaProductRow(report, '', {store:store.name, recv:''}, item, false)).join('');
 }
 
 function osakaSheetBody(report) {
@@ -235,8 +252,14 @@ function osakaSheetBody(report) {
   const diff=plan.issues.length || (canCheck && sales-detailCost!==plan.profit);
   const warning=diff ? `<div class="notice-amount"><b>要確認</b>　${plan.issues.map(i=>`${esc(i.store)} ${esc(i.times)}便の原表小計は${fmt(i.qty)}個・${fmt(i.cost)}円、商品明細は${fmt(i.detailQty)}個・${fmt(i.detailCost)}円。`).join(' ')}<br>商品明細の再計算　${fmt(detailQty)}個 ／ 仕入れ ${fmt(detailCost)}円 ／ 目標利益 ${canCheck?fmt(sales-detailCost)+'円':'要確認'}。</div>` : '';
   const rateNote=canCheck ? `ドリチケ1枚＝${fmt(plan.ticketYen)}円で、全数販売した場合。` : '';
+  const photos = new Map();
+  for (const line of report.draft?.lines || []) {
+    if (!line.img) continue;
+    if (!photos.has(line.store)) photos.set(line.store, new Map());
+    photos.get(line.store).set(line.name, line.img);
+  }
   const sections=plan.stores.map(store=>{
-    const items=store.items.map(item=>osakaProductRow(report,'',{store:store.name,recv:''},item,false)).join('');
+    const items=osakaSheetRows(report, store, photos.get(store.name));
     return `<section class="supplier"><h2>${esc(store.name)}</h2><table><thead><tr><th scope="col">商品情報</th><th scope="col">商品画像</th><th scope="col">値段</th><th scope="col">個数</th></tr></thead><tbody>${items}</tbody></table></section>`;
   }).join('');
   const moneyRows=plan.stores.map(store=>`<tr><th scope="row">${esc(store.name)}</th><td>${fmt(store.qty)}個</td><td>${fmt(store.cost)}円</td><td>${fmt(store.tgt)}円</td></tr>`).join('');
@@ -323,7 +346,7 @@ function bindProposalEditor(report){
     dirty();row[key]=value;
     if(key==='price'||key==='img')for(const other of report.draft.lines)if(other.name===row.name)other[key]=value;
     // 手で変更した明細を印刷・保存時にも正とする。
-    report.draft.sheetText='';report.sheet=null;
+    if (key !== 'img') { report.draft.sheetText='';report.sheet=null; }
   }
   lines.oninput=e=>{
     const key=e.target.dataset.field;if(!key)return;
