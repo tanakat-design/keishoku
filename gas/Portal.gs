@@ -189,11 +189,20 @@ function portalMemberEvents_(key) {
     .map(function(e){return {id:e.id,name:e.name,endAt:e.endAt,memberId:memberships.get(e.id)};});
   return {name:account.name,events:events};
 }
+function portalReports_(event){
+  return portalInEvent_('tasks',event).filter(t=>t.done).sort((a,b)=>b.done-a.done).map(t=>({
+    id:t.id,title:t.title,team:t.team,owner:t.owner,started:t.started,done:t.done,hasPhoto:!!t.photo
+  }));
+}
+function portalReportPhoto_(t){
+  if(!t.done||!t.photo)throw Error('報告写真がありません。');
+  return 'data:image/jpeg;base64,'+Utilities.base64Encode(DriveApp.getFileById(t.photo).getBlob().getBytes());
+}
 function portalAdminView_(event){
   const all=portalRows_('members'),members=all.filter(function(m){return portalEventOf_(m)===event;});
   const enrolled=new Set(members.map(function(m){return m.account||m.id;}));
   const events=new Map(portalCatalog_().map(function(e){return [e.id,e.name];}));
-  return {teams:portalTeams_(event),members:members.map(function(m){return {id:m.id,name:m.name,teams:m.teams};}),
+  return {reports:portalReports_(event),teams:portalTeams_(event),members:members.map(function(m){return {id:m.id,name:m.name,teams:m.teams};}),
     availableAccounts:all.filter(function(m){return !m.account && !enrolled.has(m.id);})
       .map(function(m){return {id:m.id,name:m.name,origin:events.get(portalEventOf_(m))||'過去のイベント'};})};
 }
@@ -202,6 +211,8 @@ function portalAdmin_(a) {
   const event=a.event || PORTAL_LEGACY_EVENT;
   if(event!==PORTAL_LEGACY_EVENT) portalOwn_(portalCatalog_(),event);
   if(a.action==='adminState')return portalAdminView_(event);
+  if(a.action==='adminReports')return portalReports_(event);
+  if(a.action==='adminPhoto')return portalReportPhoto_(portalOwn_(portalInEvent_('tasks',event),a.task));
   if(portalCatalog_().some(e=>e.id===event&&e.ended))throw Error('このイベントは終了しました。');
   return portalLock_(function(){
     const teams=portalTeams_(event), members=portalInEvent_('members',event);
@@ -266,12 +277,15 @@ function portalScheduleTrial_(a,m){
   const event=portalEventOf_(m);
   if(event!==PORTAL_TRIAL_EVENT)throw Error('通知テスト用イベントで操作してください。');
   return portalLock_(function(){
-    const d=portalOwn_(portalRows_('devices'),a.deviceId);
-    if(!d.enabled||d.member!==m.id||d.generation!==m.generation||d.secret!==portalHash_(a.deviceKey||''))
-      throw Error('このスマホの通知を有効にしてください。');
+    const immediate=a.action==='openTrialTask';
+    if(!immediate){
+      const d=portalOwn_(portalRows_('devices'),a.deviceId);
+      if(!d.enabled||d.member!==m.id||d.generation!==m.generation||d.secret!==portalHash_(a.deviceKey||''))
+        throw Error('このスマホの通知を有効にしてください。');
+    }
     const tasks=portalInEvent_('tasks',event),prior=tasks.find(t=>t.assignee===m.id&&!t.done);
     if(prior)return {task:prior.id,due:prior.due};
-    const first=portalOwn_(tasks,event+'-first'),due=Date.now()+120000;
+    const first=portalOwn_(tasks,event+'-first'),due=Date.now()+(immediate?0:120000);
     if(!m.teams.includes(first.team)||portalOwn_(portalRows_('events'),event).endAt<=due)
       throw Error('通知テストの受付は終了しました。');
     const t=first.assignee?{id:portalId_(),event:event,team:first.team,title:first.title,started:0,done:0}:first;
@@ -413,11 +427,11 @@ function portalApi_(a){
   if(a.action==='setEnd')return portalSetEnd_(a);
   if(a.action==='memberEvents')return portalMemberEvents_(a.key);
   if(a.action==='createEvent')return portalCreateEvent_(a);
-  if(['adminState','addTeam','member','addTask'].includes(a.action))return portalAdmin_(a);
+  if(['adminState','adminReports','adminPhoto','addTeam','member','addTask'].includes(a.action))return portalAdmin_(a);
   if(['inbox','ack'].includes(a.action))return portalInbox_(a);
   const m=portalMember_(a.key,a.event || PORTAL_LEGACY_EVENT);
   if(a.action==='state')return portalState_(m);
-  if(a.action==='scheduleTrial')return portalScheduleTrial_(a,m);
+  if(a.action==='scheduleTrial'||a.action==='openTrialTask')return portalScheduleTrial_(a,m);
   if(['start','camera','finish'].includes(a.action)){
     const result=portalTaskAction_(a,m);
     if(a.action!=='camera')try{portalTick_();}catch(e){console.warn('次回の定時処理で通知を再試行します。');}
@@ -427,7 +441,7 @@ function portalApi_(a){
   if(a.action==='photo'){
     const t=portalOwn_(portalRows_('tasks'),a.task);
     if(portalEventOf_(t)!==portalEventOf_(m)||!t.done||!t.photo||!m.teams.includes(t.team))throw Error('報告を閲覧できません。');
-    return 'data:image/jpeg;base64,'+Utilities.base64Encode(DriveApp.getFileById(t.photo).getBlob().getBytes());
+    return portalReportPhoto_(t);
   }
   throw Error('不明な操作です。');
 }
