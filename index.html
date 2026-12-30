@@ -1860,7 +1860,8 @@ let alResizeT = null;
 window.addEventListener('resize', () => { clearTimeout(alResizeT); alResizeT = setTimeout(renderAlerts, 200); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.view === 'main') { flush(); loadDay(true); } });
 
-if (portalMealPane) window.portalMealReady = import('./portal/meal-tools.js?v=1').then(() => portalMealPane === 'proposal' ? import('./portal/meal-proposal.js?v=1') : undefined); // 大阪版のみ
+const mealRelease = encodeURIComponent(new URLSearchParams(location.search).get('v') || 'osaka-meal-charts2'); // 大阪版のみ
+if (portalMealPane) window.portalMealReady = import('./portal/meal-tools.js?v=' + mealRelease).then(() => portalMealPane === 'proposal' ? import('./portal/meal-proposal.js?v=' + mealRelease) : undefined); // 大阪版のみ
 init();
 pushInit();
 </script>
