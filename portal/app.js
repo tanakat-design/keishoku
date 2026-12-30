@@ -130,7 +130,7 @@ function render(){
     const row=t=>{
       const done=!!t.done,started=!!t.started,mine=t.assignee===model.me.id;
       const tools=done?'<button class="smallbtn" data-photo="'+esc(t.id)+'">報告写真を見る</button>':mine?'<button class="btn" '+(started?'data-report':'data-start')+'="'+esc(t.id)+'">'+(started?'撮影して完了報告':'タスクを開始')+'</button>':'';
-      return '<article id="task-'+esc(t.id)+'" class="task '+(highlight===t.id?'focus-task':'')+'"><div class="task-head"><h3>'+esc(t.title)+'</h3><span class="status '+(done?'done':started?'active':'')+'">'+(done?'完了':started?'実行中':'未開始')+'</span></div><p class="muted fine">'+esc(dt(t.due))+' 予定　担当 '+esc(t.owner)+'</p>'+(tools?'<div class="actions">'+tools+'</div>':'')+'</article>';
+      return '<article id="task-'+esc(t.id)+'" class="task '+(highlight===t.id?'focus-task':'')+'"><div class="task-head"><h3>'+esc(t.title)+'</h3><span class="status '+(done?'done':started?'active':'')+'">'+(done?'完了':started?'実行中':'未開始')+'</span></div><p class="muted fine">'+(t.due?esc(dt(t.due))+' 予定　担当 '+esc(t.owner):'スマホで通知テストを予約すると開始します。')+'</p>'+(tools?'<div class="actions">'+tools+'</div>':'')+'</article>';
     };
     const active=items.filter(t=>!t.done),done=items.filter(t=>t.done).sort((a,b)=>b.done-a.done);
     body='<div class="section-head"><h2>未完了 '+active.length+'件</h2>'+act('更新','refresh')+'</div>'+(active.map(row).join('')||'<p class="empty">未完了のタスクはありません。</p>')+(done.length?'<h2>完了 '+done.length+'件</h2>'+done.map(row).join(''):'');
@@ -140,7 +140,10 @@ function render(){
 }
 function accountTools(){
   const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-  return '<div class="tools">'+act(pushOn?'通知を停止':'スマホ通知を有効にする',pushOn?'pushOff':'pushOn')+(demo?act('管理者メニュー','adminLogin'):'')+act('ログアウト','logout')+'</div>'+(ios&&!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches?'<p class="notice">iPhoneは「ホーム画面に追加」してからアプリを開き、通知を有効にしてください。</p>':'');
+  const queued=model.trial&&model.tasks.find(t=>t.assignee===model.me.id&&!t.done);
+  const test=model.trial?'<section class="panel"><h2>通知テスト</h2>'+(queued?'<p>'+esc(dt(queued.due))+' 予定。通知をタップすると、このタスクを開きます。</p>':pushOn?act('2分後にテスト通知を受け取る','scheduleTrial',true):'<p>このスマホの通知を有効にすると、2分後のテストを予約できます。</p>')+'</section>':'';
+  return '<div class="tools">'+act(pushOn?'通知を停止':'スマホ通知を有効にする',pushOn?'pushOff':'pushOn')+act('タスク音を試聴','previewTone')+(demo?act('管理者メニュー','adminLogin'):'')+act('ログアウト','logout')+'</div>'+test+(ios&&!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches?'<p class="notice">iPhoneは「ホーム画面に追加」してからアプリを開き、通知を有効にしてください。</p>':'');
+
 }
 function adminPage(){
   setTitle('管理者');const members=admin.members,teams=admin.teams;
@@ -218,7 +221,13 @@ stage.onclick=async e=>{
       case 'adminHub':authVersion++;admin=null;managedEvent=null;invite='';view='adminHub';render();break;
       case 'adminEnd':authVersion++;admin=null;adminEvents=[];managedEvent=null;adminPin='';invite='';home();break;
       case 'refresh':await fetchState(true);break;
-      case 'pushOn':case 'pushOff':b.disabled=true;await setPush(b.dataset.action==='pushOn');render();break;
+      case 'previewTone':await wakeTaskTone();if(!playTaskTone())throw Error('音量とブラウザの音声設定を確認してください。');break;
+      case 'scheduleTrial':{
+        b.disabled=true;
+        const t=await api('scheduleTrial',{key,deviceId:rememberedDevice?.deviceId,deviceKey:rememberedDevice?.deviceKey});
+        await fetchState(true);msg(dt(t.due)+' にテスト通知を予定しました');break;
+      }
+      case 'pushOn':case 'pushOff':b.disabled=true;if(b.dataset.action==='pushOn')wakeTaskTone().catch(()=>{});await setPush(b.dataset.action==='pushOn');render();break;
       case 'logout':b.disabled=true;try{if(!demo)await stopAccountNotifications();}finally{clearStaff();home();}break;
     }
   }catch(err){msg(err.message)}finally{b.disabled=false;}
@@ -270,6 +279,35 @@ async function viewPhoto(id){
   try{const photo=await api('photo',{key,task:id});if(c!==capture)return;$('shot').src=photo;$('shot').hidden=false;$('cameraStatus').textContent='';}
   catch(err){if(c===capture)$('cameraStatus').textContent=err.message;}
 }
+let taskAudio=null;
+async function wakeTaskTone(){
+  const Audio=window.AudioContext||window.webkitAudioContext;
+  if(!Audio)return;
+  taskAudio=taskAudio||new Audio();
+  if(taskAudio.state!=='running')await taskAudio.resume();
+}
+function playTaskTone(){
+  if(taskAudio?.state!=='running')return false;
+  // 軽食の鈴と聞き分けやすい、短い2打と長い1打の電子音。
+  for(const [offset,hz,length] of [[0,520,.08],[.14,520,.08],[.30,820,.21]]){
+    const start=taskAudio.currentTime+offset,osc=taskAudio.createOscillator(),gain=taskAudio.createGain();
+    osc.type='triangle';osc.frequency.value=hz;
+    gain.gain.setValueAtTime(.0001,start);gain.gain.exponentialRampToValueAtTime(.16,start+.009);
+    gain.gain.exponentialRampToValueAtTime(.0001,start+length);osc.connect(gain);gain.connect(taskAudio.destination);
+    osc.onended=()=>{osc.disconnect();gain.disconnect();};osc.start(start);osc.stop(start+length+.01);
+  }
+  return true;
+}
+document.addEventListener('pointerdown',()=>{if(pushOn&&taskAudio?.state!=='running')wakeTaskTone().catch(()=>{});},{passive:true});
+navigator.serviceWorker?.addEventListener('message',e=>{
+  if(e.data?.kind!=='taskTone'||!e.ports[0])return;
+  let played=false;
+  try{
+    if(!document.hidden&&document.hasFocus()&&pushOn&&model?.me.id===e.data.member&&eventId===e.data.event){
+      played=playTaskTone();if(!dialog.open)fetchState();
+    }
+  }finally{e.ports[0].postMessage(played);}
+});
 let registration=null;
 async function stopAccountNotifications(){
   if(!access||!('serviceWorker' in navigator)||!('PushManager' in window))return;
